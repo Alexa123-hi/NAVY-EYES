@@ -1,0 +1,8 @@
+Final build after the source version that passed analyze and all Flutter tests.
+Command: flutter build apk --debug --dart-define=NAVI_EYES_ROUTES_PROXY=https://navi-eyes-routes-proxy.navi-eyes.workers.dev/v1/routes:compute
+Exit code: 0
+Running Gradle task 'assembleDebug'... 33.2s
+Built build/app/outputs/flutter-apk/app-debug.apk
+APK bytes: 242180944
+SHA256: F275D61C869320569E9ABF9FAC9DAB9DC89F928849546A851BEFD7B64C02534E
+No private API key was supplied to this command.

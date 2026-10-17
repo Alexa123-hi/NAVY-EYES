@@ -1,0 +1,23 @@
+class_id,original_name,navi_eyes_name,decision,justification
+0,wall,pared,KEEP,Estructura vertical relevante para describir el entorno
+1,building,edificio,PENDING,Contexto exterior pero no implica obstáculo inmediato
+3,floor,piso,KEEP,Superficie transitable potencial sin afirmar que sea segura
+6,road,carretera,KEEP,Superficie vial relevante pero no implica paso seguro
+8,windowpane,ventana,PENDING,Estructura arquitectónica potencialmente relevante
+11,sidewalk,acera,KEEP,Superficie peatonal potencial sin afirmar transitabilidad
+13,earth,tierra,PENDING,Superficie exterior que requiere contexto adicional
+14,door,puerta,KEEP,Abertura o estructura relevante para navegación
+32,fence,cerca,KEEP,Barrera o límite físico potencial
+38,railing,baranda,KEEP,Estructura de protección o límite
+42,column,columna,PENDING,Estructura vertical potencialmente próxima
+43,signboard,letrero,PENDING,Contexto semántico sin OCR en esta fase
+52,path,sendero,PENDING,Superficie potencialmente transitable que requiere contexto
+53,stairs,escaleras,KEEP,Cambio de nivel relevante para movilidad
+59,stairway,escalera,KEEP,Cambio de nivel relevante para movilidad
+61,bridge,puente,PENDING,Estructura de paso que requiere contexto
+69,bench,banco,PENDING,Mobiliario potencialmente relevante
+87,streetlight,farola,PENDING,Estructura vertical urbana
+93,pole,poste,PENDING,Estructura vertical potencialmente peligrosa
+94,land,suelo natural,PENDING,Superficie exterior ambigua
+95,bannister,pasamanos,KEEP,Apoyo o límite asociado a escaleras
+96,escalator,escalera mecánica,KEEP,Cambio de nivel mecánico relevante

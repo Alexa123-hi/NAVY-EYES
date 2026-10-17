@@ -1,0 +1,20 @@
+[
+  {
+    "query": "centro comercial",
+    "focus_requested": false,
+    "status": 403,
+    "error": "Public Worker rejected the request; body deliberately omitted."
+  },
+  {
+    "query": "centro comercial",
+    "focus_requested": true,
+    "status": 403,
+    "error": "Public Worker rejected the request; body deliberately omitted."
+  },
+  {
+    "query": "centro comercial Bogotá",
+    "focus_requested": true,
+    "status": 403,
+    "error": "Public Worker rejected the request; body deliberately omitted."
+  }
+]

@@ -32,6 +32,9 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+server/routes_proxy/.dev.vars
+server/routes_proxy/.wrangler/
+server/routes_proxy/node_modules/
 
 # Symbolication related
 app.*.symbols

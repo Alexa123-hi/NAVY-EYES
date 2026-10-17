@@ -1,0 +1,98 @@
+﻿[
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\detection\\detection_math.dart",
+        "Hash":  "022121ECCB2D28F551E57BD5DDF7C6001A9C386D3C244FF45D3FA534C0F27061"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\detection\\litert_inference_bridge.dart",
+        "Hash":  "6B771DD949C00D508E9ACB8A9A3A6F747ADCB7E8A005D89BB1D66B4FABEA0B5F"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\detection\\object_detection_service.dart",
+        "Hash":  "EACAE4CA23F0D7E5328F7C62C302C9A77B6F8EB7E48E0E326025891A10DA2EAA"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\detection\\overlay_transform.dart",
+        "Hash":  "FDE0B05913559F1C165F1BBA57C519E5546576B78D8C534742C27162F8819A21"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\detection\\yolo_output_decoder.dart",
+        "Hash":  "8D686B69EB84FBA1AE5060E752C0E7154BA118F19B4AA7F95D23532CC57ED36C"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\color\\color_analyzer.dart",
+        "Hash":  "DC625D65FF7802B01AB977125A642CC992F7F2E57FC72CF474B651E149567EEE"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\depth\\depth_analysis_service.dart",
+        "Hash":  "BFDC35C3C0FFF55292E98FFFB9AF6469E663D055466EC3F890504F8527428985"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\depth\\depth_inference_bridge.dart",
+        "Hash":  "293621CB093F96C88D25B0E8B4328D61FE5AE598116F2F5E1D19D33F43597157"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\depth\\depth_preprocessor.dart",
+        "Hash":  "2828808E19100CA320C8D82E85A6705669EA6B1E5EDB283DC2629E1D0F8FDE50"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\depth\\depth_summary.dart",
+        "Hash":  "D6424B04524D7809FBB8D80E09DB1610F75232715147A27C762D9625DF46EED9"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\segmentation\\segmentation_analysis_service.dart",
+        "Hash":  "3D0776A71BD0A6D2AA67A32A82EDAD9648142228AEE26514B284B6FFC0A4FDBA"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\segmentation\\segmentation_contract.dart",
+        "Hash":  "9BEB339DA417C2DAA9D414F0820D392A6D60E8F7D04073ECB0B6149E26E40CFC"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\segmentation\\segmentation_inference_bridge.dart",
+        "Hash":  "8708BA3C3D5FC520835E515BD22D0CB993EB949D5433663F7D75F427977ABDA7"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\segmentation\\segmentation_preprocessor.dart",
+        "Hash":  "2125B16ADED20FBC8ECDDEF6494B37240A93E35A42A9BC53E9986EDDBE443FFC"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\segmentation\\segmentation_summary.dart",
+        "Hash":  "F87FB7DED9F6BD89EB23FC37EEFE0105F16923FD7F121E3AF89109F640A1CF85"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\camera\\camera_service.dart",
+        "Hash":  "9189F8562DC7EA10347FDA511876D5502849580531C4253AD0652309ECA29C21"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\assets\\models\\depth_anything_v2_small_wi8_afp32.tflite",
+        "Hash":  "F74509422E4A9270A354B249A9193ABDD4903354BE63701262238A7F4B869611"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\assets\\models\\segformer_b0_ade20k_float.tflite",
+        "Hash":  "B4B970ADF77E79F3EE8A082237FD97472E47712FE679992FE7678F15FDA797CD"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\assets\\models\\yolo26n_w8a32.tflite",
+        "Hash":  "D9CEF07CE652CCFA9CE58E4AC8A4DF98FF037739A9DAD20A8AFCAE21B545DF73"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\android\\app\\src\\main\\kotlin\\com\\navieyes\\navi_eyes\\DepthLiteRtRunner.kt",
+        "Hash":  "C514ECDA79188D00A90A2C1B7B860DBBD5CFC689F505835B0675A5E1BEE831A7"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\android\\app\\src\\main\\kotlin\\com\\navieyes\\navi_eyes\\MainActivity.kt",
+        "Hash":  "260B84F00F4BD2886A0703CD448AF5F51B4E7EF80C1DE268AC3642336F5E9D55"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\android\\app\\src\\main\\kotlin\\com\\navieyes\\navi_eyes\\SegmentationLiteRtRunner.kt",
+        "Hash":  "9B7969346E986986706A4814DE8F9461B1F4A45E67DA4C57AC0DA43734ABE7EC"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\config\\detection_class_filter.dart",
+        "Hash":  "31F61F92CF6DC11FD676FC1B67EE3A3F09E36F1AD3F69FC83266167D2A1ADC25"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\config\\detection_config.dart",
+        "Hash":  "2AABEEE6AFC97523FDB9A92F335A80F8D0C7380875D772278DEB8496B53A1DC6"
+    }
+]

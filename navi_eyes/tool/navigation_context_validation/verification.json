@@ -1,0 +1,15 @@
+{
+  "protected": {
+    "checked": 24,
+    "changed": []
+  },
+  "navigation_logic_excluding_additive_readonly_permission_getter": {
+    "checked": 4,
+    "changed": []
+  },
+  "source_ORS_API_KEY_matches": [],
+  "apk_ORS_API_KEY_matches": [],
+  "apk_bytes": 242190552,
+  "apk_sha256": "6DD1E20C5DED9F835E9404D05D072FD75BA8F7E339EFF835FDE764A8B86542FE",
+  "scope": "No access to the real Cloudflare secret; identifier, source scope and artifact checks."
+}

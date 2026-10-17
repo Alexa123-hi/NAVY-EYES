@@ -1,19 +1,32 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../models/detected_object.dart';
 import '../config/detection_config.dart';
 import '../localization/detection_labels_es.dart';
+import '../services/analysis/analysis_coordinator.dart';
 import '../services/camera/camera_service.dart';
 import '../services/detection/object_detection_service.dart';
+import '../services/detection/overlay_transform.dart';
+import '../services/location/location_settings_service.dart';
+import '../services/fusion/fusion_trace_collector.dart';
+import '../services/depth/depth_analysis_service.dart';
+import '../services/segmentation/segmentation_analysis_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/navi_components.dart';
 
 class CameraPreviewScreen extends StatefulWidget {
-  const CameraPreviewScreen({super.key});
+  const CameraPreviewScreen({super.key, this.fusionTrace});
+
+  /// Optional memory-only research observer; never starts recording.
+  final FusionTraceCollector? fusionTrace;
 
   @override
   State<CameraPreviewScreen> createState() => _CameraPreviewScreenState();
@@ -23,28 +36,106 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
     with WidgetsBindingObserver {
   late final CameraService _cameraService;
   late final ObjectDetectionService _detectionService;
+  late final AnalysisCoordinator _analysisCoordinator;
   final ValueNotifier<DetectionResult?> _detectionResult = ValueNotifier(null);
+  String? _detectionError;
+  String? _lastDescription;
+  int _viewGeneration = 0;
+  bool _acceptDetectionResults = true;
+  TracedDepthAnalyzer? _tracedDepth;
+  TracedSegmentationAnalyzer? _tracedSegmentation;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _detectionService = ObjectDetectionService();
+    _detectionService = ObjectDetectionService(onFatalError: _onDetectionError);
+    final trace = widget.fusionTrace;
+    if (trace != null) {
+      trace.startCamera(_viewGeneration);
+      _tracedDepth = TracedDepthAnalyzer(DepthAnalysisService(), trace);
+      _tracedSegmentation = TracedSegmentationAnalyzer(
+        SegmentationAnalysisService(),
+        trace,
+      );
+    }
+    _analysisCoordinator =
+        AnalysisCoordinator(
+            depthAnalyzer: _tracedDepth,
+            segmentationAnalyzer: _tracedSegmentation,
+          )
+          ..addListener(_onAnalysisChanged)
+          ..startGeneration(_viewGeneration);
     _cameraService = CameraService()..addListener(_onCameraChanged);
     _cameraService.initialize(onFrame: _onFrame);
   }
 
   Future<void> _onFrame(CameraImage image) async {
+    final frameGeneration = _viewGeneration;
+    if (!_acceptDetectionResults) return;
     final controller = _cameraService.controller;
     if (controller == null) return;
+    final trace = widget.fusionTrace;
+    final frame = trace?.acceptFrame();
+    var startedUs = trace?.timeline.clock.nowUs ?? 0;
     final result = await _detectionService.detect(
       image,
       rotationDegrees: _cameraImageRotation(controller),
+      onTraceEvent: trace == null
+          ? null
+          : (event) {
+              if (frameGeneration != trace.generation) return;
+              if (event == 'started') {
+                startedUs = trace.timeline.clock.nowUs;
+              } else if (event == 'error' || event == 'fatal_error') {
+                trace.detectionError(frame!, startedUs);
+              } else if (event == 'unavailable' ||
+                  event == 'initialization_failed' ||
+                  event == 'inactive') {
+                trace.detectionUnavailable(event);
+              } else {
+                trace.detectionSkipped(event);
+              }
+            },
     );
-    if (result != null && mounted) {
+    final currentGeneration = cameraResultBelongsToSession(
+      frameGeneration: frameGeneration,
+      currentGeneration: _viewGeneration,
+      active: _acceptDetectionResults,
+    );
+    if (result != null && mounted && currentGeneration) {
+      if (frame != null) trace!.detectionResult(frame, startedUs, result);
+      if (result.orientedRgbFrame case final rgb?) {
+        _tracedDepth?.nextFrame = frame;
+        _tracedSegmentation?.nextFrame = frame;
+        final depthSchedule = _analysisCoordinator.tryScheduleDepth(
+          orientedRgb: rgb,
+          width: result.frameWidth,
+          height: result.frameHeight,
+          generation: frameGeneration,
+        );
+        final segmentationSchedule = _analysisCoordinator
+            .tryScheduleSegmentation(
+              orientedRgb: rgb,
+              width: result.frameWidth,
+              height: result.frameHeight,
+              generation: frameGeneration,
+            );
+        if (trace != null) {
+          if (depthSchedule != DepthScheduleResult.accepted) {
+            trace.depth = trace.depth.skipped(depthSchedule.name);
+          }
+          if (segmentationSchedule != SegmentationScheduleResult.accepted) {
+            trace.segmentation = trace.segmentation.skipped(
+              segmentationSchedule.name,
+            );
+          }
+        }
+      }
       _detectionResult.value = result;
       if (result.debugRgbFrame case final bytes?) {
-        final rgba = Uint8List(320 * 320 * 4);
+        final size = DetectionConfig.inputSize;
+        final rgba = Uint8List(size * size * 4);
         for (var source = 0, target = 0; source < bytes.length; source += 3) {
           rgba[target++] = bytes[source];
           rgba[target++] = bytes[source + 1];
@@ -53,12 +144,17 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
         }
         ui.decodeImageFromPixels(
           rgba,
-          320,
-          320,
+          size,
+          size,
           ui.PixelFormat.rgba8888,
           _showDebugInputFrame,
         );
       }
+    } else if (result != null && !currentGeneration && kDebugMode) {
+      debugPrint(
+        'NAVI-EYES.CameraLifecycle: generation=$_viewGeneration '
+        'late inference ignored',
+      );
     }
   }
 
@@ -70,7 +166,10 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('DEBUG · Tensor RGB 320×320'),
+        title: Text(
+          'DEBUG · Tensor RGB ${DetectionConfig.inputSize}×'
+          '${DetectionConfig.inputSize}',
+        ),
         content: AspectRatio(
           aspectRatio: 1,
           child: RawImage(image: image, fit: BoxFit.contain),
@@ -105,21 +204,41 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
     if (mounted) setState(() {});
   }
 
+  void _onAnalysisChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onDetectionError(String message) {
+    if (mounted) setState(() => _detectionError = message);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      _cameraService.suspend();
+      _acceptDetectionResults = false;
+      widget.fusionTrace?.suspendCamera();
+      _viewGeneration++;
+      _analysisCoordinator.suspendGeneration(_viewGeneration);
+      unawaited(_cameraService.suspend());
     } else if (state == AppLifecycleState.resumed) {
-      _cameraService.resume();
+      _acceptDetectionResults = true;
+      _viewGeneration++;
+      widget.fusionTrace?.startCamera(_viewGeneration);
+      _analysisCoordinator.startGeneration(_viewGeneration);
+      unawaited(_cameraService.resume());
     }
   }
 
   @override
   void dispose() {
+    _acceptDetectionResults = false;
+    widget.fusionTrace?.suspendCamera();
+    _viewGeneration++;
     WidgetsBinding.instance.removeObserver(this);
     _cameraService.removeListener(_onCameraChanged);
+    _analysisCoordinator.removeListener(_onAnalysisChanged);
     _detectionResult.dispose();
     unawaited(_shutdown());
     super.dispose();
@@ -131,15 +250,18 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
     await _cameraService.close();
     _cameraService.dispose();
     _detectionService.dispose();
+    await _analysisCoordinator.close();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Vista previa de cámara')),
+      appBar: AppBar(title: const Text('Explorar entorno')),
       body: SafeArea(
+        top: false,
         child: Semantics(
-          label: 'Herramienta de desarrollo para comprobar la cámara trasera.',
+          label:
+              'Explorar entorno. Cámara trasera con reconocimiento de objetos.',
           explicitChildNodes: true,
           child: _buildContent(),
         ),
@@ -151,11 +273,23 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
     switch (_cameraService.status) {
       case CameraServiceStatus.idle:
       case CameraServiceStatus.initializing:
+      case CameraServiceStatus.stopping:
         return Center(
           child: Semantics(
             liveRegion: true,
             label: 'Iniciando cámara trasera.',
-            child: const CircularProgressIndicator(),
+            excludeSemantics: true,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                Text(
+                  'Iniciando cámara…',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
           ),
         );
       case CameraServiceStatus.ready:
@@ -163,62 +297,400 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
         return Column(
           children: [
             Expanded(
-              child: _CameraViewport(
-                controller: controller,
-                resultListenable: _detectionResult,
-              ),
-            ),
-            if (DetectionConfig.showDevelopmentOverlay)
-              ExcludeSemantics(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: ValueListenableBuilder<DetectionResult?>(
-                    valueListenable: _detectionResult,
-                    builder: (context, result, child) => Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _metricsText(result),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (kDebugMode)
-                          TextButton.icon(
-                            onPressed: _detectionService.requestDebugInputFrame,
-                            icon: const Icon(Icons.bug_report),
-                            label: const Text('Ver tensor RGB'),
-                          ),
-                      ],
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(
+                    color: Colors.black,
+                    child: _CameraViewport(
+                      controller: controller,
+                      resultListenable: _detectionResult,
                     ),
                   ),
-                ),
+                  const Positioned(left: 16, bottom: 16, child: _CameraBadge()),
+                ],
               ),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                // La cámara conserva la prioridad visual.
+                maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+              ),
+              child: _EnvironmentPanel(
+                resultListenable: _detectionResult,
+                detectionError: _detectionError,
+                onDescribe: _describeEnvironment,
+                lastDescription: _lastDescription,
+                technicalDetails: _technicalDetails(),
+              ),
+            ),
           ],
         );
       case CameraServiceStatus.permissionDenied:
       case CameraServiceStatus.unavailable:
       case CameraServiceStatus.error:
         return _CameraErrorView(
-          message:
-              _cameraService.errorMessage ?? 'La cámara no está disponible.',
+          status: _cameraService.status,
+          technicalMessage: _cameraService.errorMessage,
           onRetry: _cameraService.initialize,
         );
+      case CameraServiceStatus.disposed:
+        return const SizedBox.shrink();
     }
   }
 
+  /// Resumen textual de las detecciones reales actuales. No usa TTS: el texto
+  /// se muestra y se envía como anuncio de accesibilidad (TalkBack lo lee).
+  void _describeEnvironment() {
+    final description = describeDetections(_detectionResult.value?.objects);
+    setState(() => _lastDescription = description);
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      description,
+      TextDirection.ltr,
+    );
+  }
+
+  List<Widget> _technicalDetails() => [
+    if (DetectionConfig.showDevelopmentOverlay)
+      ValueListenableBuilder<DetectionResult?>(
+        valueListenable: _detectionResult,
+        builder: (context, result, child) => Text(_metricsText(result)),
+      ),
+    if (_detectionError case final error?) ...[
+      const SizedBox(height: 8),
+      Text('Error de detección: $error'),
+    ],
+    if (kDebugMode) ...[
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: _detectionService.requestDebugInputFrame,
+          icon: const Icon(Icons.bug_report),
+          label: const Text('Ver tensor RGB'),
+        ),
+      ),
+    ],
+  ];
+
   String _metricsText(DetectionResult? result) {
     if (result == null) return 'Cargando modelo y esperando detecciones…';
-    return 'TFLite: ${result.metrics.tflite.inMilliseconds} ms · '
+    final depth = _analysisCoordinator.latestDepth;
+    final depthText = depth == null
+        ? (_analysisCoordinator.depthError ?? 'Depth: esperando muestra')
+        : 'Depth total: ${depth.totalTime.inMilliseconds} ms · '
+              'proximidad relativa '
+              'L:${depth.leftProximity.toStringAsFixed(2)} '
+              'F:${depth.frontProximity.toStringAsFixed(2)} '
+              'R:${depth.rightProximity.toStringAsFixed(2)}';
+    final segmentation = _analysisCoordinator.latestSegmentation;
+    final segmentationText = segmentation == null
+        ? (_analysisCoordinator.segmentationError ??
+              'SegFormer: esperando muestra')
+        : () {
+            final classes = segmentation.presentClasses.toList()
+              ..sort((a, b) => b.coverage.compareTo(a.coverage));
+            final summary = classes
+                .take(3)
+                .map(
+                  (value) => '${value.name} ${(value.coverage * 100).round()}%',
+                )
+                .join(' · ');
+            return 'SegFormer: ${segmentation.totalTime.inMilliseconds} ms'
+                '${summary.isEmpty ? '' : ' · $summary'}';
+          }();
+    return 'LiteRT: ${result.metrics.tflite.inMilliseconds} ms · '
+        'Color: ${result.metrics.colorAnalysis.inMilliseconds} ms · '
         'Pipeline: ${result.metrics.total.inMilliseconds} ms\n'
         'Rate: ${result.inferencesPerSecond.clamp(0, double.infinity).toStringAsFixed(1)} inf/s · '
-        'Objetos: ${result.objects.length}';
+        'Objetos: ${result.objects.length}\n$depthText\n$segmentationText';
   }
 }
 
-class _CameraViewport extends StatelessWidget {
+/// Texto con las detecciones agrupadas por zona (izquierda, frente, derecha).
+/// No afirma ausencia de obstáculos: solo informa lo que el modelo detectó.
+String describeDetections(List<DetectedObject>? objects) {
+  if (objects == null) return 'El reconocimiento todavía se está preparando.';
+  if (objects.isEmpty) return 'No se detectan objetos en este momento.';
+  final parts = <String>[];
+  for (final zone in [
+    HorizontalPosition.center,
+    HorizontalPosition.left,
+    HorizontalPosition.right,
+  ]) {
+    final labels = _zoneObjects(objects, zone).map(_objectLabel).toSet();
+    if (labels.isEmpty) continue;
+    parts.add('${_zoneName(zone)}: ${labels.join(', ')}');
+  }
+  return '${parts.join('. ')}.';
+}
+
+List<DetectedObject> _zoneObjects(
+  List<DetectedObject> objects,
+  HorizontalPosition zone,
+) =>
+    objects.where((o) => o.horizontalPosition == zone).toList()
+      ..sort((a, b) => b.confidence.compareTo(a.confidence));
+
+String _objectLabel(DetectedObject object) {
+  final color = object.colorObservation;
+  final name = spanishLabel(object.label);
+  return color == null || color.spanishLabel == 'desconocido'
+      ? name
+      : '$name ${color.spanishLabel}';
+}
+
+String _zoneName(HorizontalPosition zone) => switch (zone) {
+  HorizontalPosition.left => 'Izquierda',
+  HorizontalPosition.center => 'Frente',
+  HorizontalPosition.right => 'Derecha',
+};
+
+String _capitalized(String text) =>
+    text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+
+class _CameraBadge extends StatelessWidget {
+  const _CameraBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final navi = NaviColors.of(context);
+    return Semantics(
+      label: 'Cámara activa',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: navi.cameraScrim,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.videocam_rounded, size: 16, color: navi.detectionBox),
+            const SizedBox(width: 6),
+            Text(
+              'CÁMARA ACTIVA',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: navi.onCameraScrim,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EnvironmentPanel extends StatelessWidget {
+  const _EnvironmentPanel({
+    required this.resultListenable,
+    required this.detectionError,
+    required this.onDescribe,
+    required this.lastDescription,
+    required this.technicalDetails,
+  });
+
+  final ValueListenable<DetectionResult?> resultListenable;
+  final String? detectionError;
+  final VoidCallback onDescribe;
+  final String? lastDescription;
+  final List<Widget> technicalDetails;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: ExcludeSemantics(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: scheme.outlineVariant,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Semantics(
+              header: true,
+              child: Text('Resumen del entorno', style: textTheme.titleMedium),
+            ),
+            const SizedBox(height: 8),
+            if (detectionError != null) ...[
+              const StateMessageCard(
+                tone: StatusTone.warning,
+                title: 'Reconocimiento no disponible',
+                message:
+                    'No se pudo analizar la imagen en este momento. La cámara '
+                    'sigue activa; vuelve a abrir Explorar entorno para '
+                    'intentarlo de nuevo.',
+              ),
+              const SizedBox(height: 12),
+            ],
+            ValueListenableBuilder<DetectionResult?>(
+              valueListenable: resultListenable,
+              builder: (context, result, _) => result == null
+                  ? const StatusLine(
+                      tone: StatusTone.loading,
+                      text: 'Preparando reconocimiento…',
+                    )
+                  : _ZoneCards(objects: result.objects),
+            ),
+            const SizedBox(height: 12),
+            PrimaryActionButton(
+              label: 'Describir entorno',
+              icon: Icons.visibility_outlined,
+              onPressed: onDescribe,
+            ),
+            const SizedBox(height: 8),
+            if (lastDescription case final description?)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  description,
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              )
+            else
+              Text(
+                'Con TalkBack activo, el resumen se lee en voz alta.',
+                textAlign: TextAlign.center,
+                style: textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            const SizedBox(height: 8),
+            TechnicalSection(children: technicalDetails),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ZoneCards extends StatelessWidget {
+  const _ZoneCards({required this.objects});
+
+  final List<DetectedObject> objects;
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = [
+      for (final zone in HorizontalPosition.values)
+        _ZoneCard(zone: zone, objects: _zoneObjects(objects, zone)),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaled = MediaQuery.textScalerOf(context).scale(16) > 20;
+        if (constraints.maxWidth < 360 || scaled) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < cards.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                cards[i],
+              ],
+            ],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < cards.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(child: cards[i]),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ZoneCard extends StatelessWidget {
+  const _ZoneCard({required this.zone, required this.objects});
+
+  final HorizontalPosition zone;
+  final List<DetectedObject> objects;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final empty = objects.isEmpty;
+    final title = empty
+        ? 'Sin detecciones'
+        : _capitalized(_objectLabel(objects.first));
+    final extra = objects.length - 1;
+    final subtitle = empty
+        ? null
+        : extra > 0
+        ? 'y $extra más'
+        : null;
+    return Semantics(
+      container: true,
+      label:
+          '${_zoneName(zone)}: '
+          '${empty ? 'sin detecciones' : objects.map(_objectLabel).toSet().join(', ')}',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: empty ? scheme.surfaceContainerLow : scheme.secondaryContainer,
+          borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+          border: Border.all(
+            color: empty ? scheme.outlineVariant : scheme.primary,
+            width: empty ? 1 : 1.5,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SectionOverline(_zoneName(zone)),
+            const SizedBox(height: 4),
+            Text(
+              title,
+              style: textTheme.titleSmall?.copyWith(
+                color: empty ? scheme.onSurfaceVariant : scheme.onSurface,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (subtitle != null)
+              Text(
+                subtitle,
+                style: textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CameraViewport extends StatefulWidget {
   const _CameraViewport({
     required this.controller,
     required this.resultListenable,
@@ -228,122 +700,240 @@ class _CameraViewport extends StatelessWidget {
   final ValueListenable<DetectionResult?> resultListenable;
 
   @override
+  State<_CameraViewport> createState() => _CameraViewportState();
+}
+
+class _CameraViewportState extends State<_CameraViewport> {
+  DateTime? _lastOverlayLog;
+
+  @override
   Widget build(BuildContext context) {
     final landscape =
-        controller.value.deviceOrientation == DeviceOrientation.landscapeLeft ||
-        controller.value.deviceOrientation == DeviceOrientation.landscapeRight;
-    final displayAspect = landscape
-        ? controller.value.aspectRatio
-        : 1 / controller.value.aspectRatio;
-    const referenceHeight = 1000.0;
+        widget.controller.value.deviceOrientation ==
+            DeviceOrientation.landscapeLeft ||
+        widget.controller.value.deviceOrientation ==
+            DeviceOrientation.landscapeRight;
+    final previewSize = widget.controller.value.previewSize!;
+    final fallbackFrameSize = landscape
+        ? previewSize
+        : Size(previewSize.height, previewSize.width);
     return ExcludeSemantics(
       child: ClipRect(
-        child: SizedBox.expand(
-          child: FittedBox(
-            fit: BoxFit.cover,
-            alignment: Alignment.center,
-            child: SizedBox(
-              width: referenceHeight * displayAspect,
-              height: referenceHeight,
-              child: CameraPreview(
-                controller,
-                child: ValueListenableBuilder<DetectionResult?>(
-                  valueListenable: resultListenable,
-                  builder: (context, result, child) => CustomPaint(
-                    painter: _DetectionOverlayPainter(
-                      DetectionConfig.showDevelopmentOverlay
-                          ? result?.objects ?? const []
-                          : const [],
+        child: ValueListenableBuilder<DetectionResult?>(
+          valueListenable: widget.resultListenable,
+          builder: (context, result, child) => LayoutBuilder(
+            builder: (context, constraints) {
+              final viewportSize = constraints.biggest;
+              final frameSize = result == null
+                  ? fallbackFrameSize
+                  : Size(
+                      result.frameWidth.toDouble(),
+                      result.frameHeight.toDouble(),
+                    );
+              final transform = DetectionOverlayTransform.cover(
+                frameSize: frameSize,
+                viewportSize: viewportSize,
+              );
+              _logOverlay(result, transform);
+              return Stack(
+                clipBehavior: Clip.hardEdge,
+                children: [
+                  Positioned.fromRect(
+                    rect: transform.previewRect,
+                    child: CameraPreview(widget.controller),
+                  ),
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _DetectionOverlayPainter(
+                        objects: DetectionConfig.showDevelopmentOverlay
+                            ? result?.objects ?? const []
+                            : const [],
+                        transform: transform,
+                        boxColor: NaviColors.of(context).detectionBox,
+                        labelTextColor: NaviColors.of(
+                          context,
+                        ).detectionLabelText,
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ),
+                ],
+              );
+            },
           ),
         ),
       ),
     );
   }
+
+  void _logOverlay(
+    DetectionResult? result,
+    DetectionOverlayTransform transform,
+  ) {
+    if (!kDebugMode || result == null || result.objects.isEmpty) return;
+    final now = DateTime.now();
+    if (_lastOverlayLog != null &&
+        now.difference(_lastOverlayLog!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastOverlayLog = now;
+    final object = result.objects.first;
+    debugPrint(
+      'NAVI-EYES.Overlay: previewRect=${transform.previewRect} '
+      'frame=${result.frameWidth}x${result.frameHeight} '
+      'object=${object.label} normalizedBox=${object.boundingBox} '
+      'screenBox=${transform.screenBox(object.boundingBox)}',
+    );
+  }
 }
 
 class _DetectionOverlayPainter extends CustomPainter {
-  const _DetectionOverlayPainter(this.objects);
+  const _DetectionOverlayPainter({
+    required this.objects,
+    required this.transform,
+    required this.boxColor,
+    required this.labelTextColor,
+  });
 
   final List<DetectedObject> objects;
+  final DetectionOverlayTransform transform;
+  final Color boxColor;
+  final Color labelTextColor;
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Solo cambia el estilo visual; la geometría sigue viniendo de
+    // DetectionOverlayTransform sin modificaciones.
     final boxPaint = Paint()
-      ..color = const Color(0xFFFFD600)
+      ..color = boxColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
+      ..strokeWidth = 3.5;
+    final shadowPaint = Paint()
+      ..color = const Color(0x99000000)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6;
+    final labelPaint = Paint()..color = boxColor;
     for (final object in objects) {
-      final box = Rect.fromLTRB(
-        object.boundingBox.left * size.width,
-        object.boundingBox.top * size.height,
-        object.boundingBox.right * size.width,
-        object.boundingBox.bottom * size.height,
-      );
-      canvas.drawRect(box, boxPaint);
+      final box = transform.screenBox(object.boundingBox);
+      if (box.isEmpty) continue;
+      final rounded = RRect.fromRectAndRadius(box, const Radius.circular(10));
+      canvas.drawRRect(rounded, shadowPaint);
+      canvas.drawRRect(rounded, boxPaint);
+      final color = object.colorObservation;
+      final colorText = color == null
+          ? ''
+          : color.spanishLabel == 'desconocido'
+          ? ' · color desconocido'
+          : ' · ${color.spanishLabel} color '
+                '${(color.confidence * 100).round()}%';
       final label =
           '${spanishLabel(object.label)} '
           '${(object.confidence * 100).round()}% '
-          '${spanishHorizontalPosition(object.horizontalPosition)}';
+          '${spanishHorizontalPosition(object.horizontalPosition)}'
+          '$colorText';
       final textPainter = TextPainter(
         text: TextSpan(
           text: label,
-          style: const TextStyle(
-            color: Colors.black,
-            backgroundColor: Color(0xE6FFD600),
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
+          style: TextStyle(
+            color: labelTextColor,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
           ),
         ),
         textDirection: TextDirection.ltr,
         maxLines: 1,
-      )..layout(maxWidth: size.width);
-      final labelTop = (box.top - textPainter.height).clamp(0.0, size.height);
-      textPainter.paint(canvas, Offset(box.left, labelTop));
+        ellipsis: '…',
+      )..layout(maxWidth: math.max(0, size.width - 16));
+      final labelSize = Size(textPainter.width + 16, textPainter.height + 8);
+      final labelOrigin = transform.labelOrigin(box, labelSize);
+      final labelRect = labelOrigin & labelSize;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(labelRect, const Radius.circular(8)),
+        labelPaint,
+      );
+      textPainter.paint(canvas, labelOrigin + const Offset(8, 4));
     }
   }
 
   @override
   bool shouldRepaint(covariant _DetectionOverlayPainter oldDelegate) =>
-      oldDelegate.objects != objects;
+      oldDelegate.objects != objects ||
+      oldDelegate.transform != transform ||
+      oldDelegate.boxColor != boxColor ||
+      oldDelegate.labelTextColor != labelTextColor;
 }
 
 class _CameraErrorView extends StatelessWidget {
-  const _CameraErrorView({required this.message, required this.onRetry});
+  const _CameraErrorView({
+    required this.status,
+    required this.technicalMessage,
+    required this.onRetry,
+  });
 
-  final String message;
+  final CameraServiceStatus status;
+  final String? technicalMessage;
   final Future<void> Function({CameraFrameHandler? onFrame}) onRetry;
 
   @override
   Widget build(BuildContext context) {
+    final permission = status == CameraServiceStatus.permissionDenied;
+    final (title, message, icon) = switch (status) {
+      CameraServiceStatus.permissionDenied => (
+        'Permiso de cámara necesario',
+        'NAVI-EYES necesita la cámara para identificar lo que está frente a '
+            'ti. Al intentarlo de nuevo, permite el acceso a la cámara.',
+        Icons.no_photography_outlined,
+      ),
+      CameraServiceStatus.unavailable => (
+        'Cámara no disponible',
+        'No se encontró una cámara trasera disponible en este dispositivo.',
+        Icons.videocam_off_outlined,
+      ),
+      _ => (
+        'No se pudo iniciar la cámara',
+        'Intenta de nuevo. Si el problema continúa, cierra NAVI-EYES y vuelve '
+            'a abrirla.',
+        Icons.videocam_off_outlined,
+      ),
+    };
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 18),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              StateMessageCard(
+                tone: permission ? StatusTone.warning : StatusTone.error,
+                icon: icon,
+                title: title,
+                message: message,
+                actions: [
+                  PrimaryActionButton(
+                    label: 'Reintentar cámara',
+                    icon: Icons.refresh_rounded,
+                    onPressed: () => onRetry(),
+                  ),
+                  if (permission)
+                    SecondaryActionButton(
+                      label: 'Abrir ajustes de la aplicación',
+                      onPressed: () async {
+                        try {
+                          await const GeolocatorLocationSettingsService()
+                              .openAppSettings();
+                        } on Object {
+                          /* Sin detalles de plataforma para el usuario. */
+                        }
+                      },
+                    ),
+                ],
               ),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () => onRetry(),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Reintentar cámara'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(64),
-              ),
-            ),
-          ],
+              if (technicalMessage case final details?) ...[
+                const SizedBox(height: 12),
+                TechnicalSection(children: [Text(details)]),
+              ],
+            ],
+          ),
         ),
       ),
     );

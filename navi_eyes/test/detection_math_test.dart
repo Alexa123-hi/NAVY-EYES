@@ -91,4 +91,30 @@ void main() {
     expect(frameBox.top, closeTo(1 / 6, 0.0001));
     expect(frameBox.bottom, closeTo(5 / 6, 0.0001));
   });
+
+  test('letterbox 480x720 revierte cajas al frame orientado', () {
+    final transform = LetterboxTransform.fromFrame(
+      frameWidth: 480,
+      frameHeight: 720,
+      inputWidth: 640,
+      inputHeight: 640,
+    );
+    expect(transform.resizedWidth, 427);
+    expect(transform.resizedHeight, 640);
+    expect(transform.padLeft, 106);
+    expect(transform.padTop, 0);
+
+    final frameBox = transform.tensorPixelBoxToFrame(
+      Rect.fromLTRB(
+        transform.padLeft.toDouble(),
+        0,
+        (transform.padLeft + transform.resizedWidth).toDouble(),
+        640,
+      ),
+    );
+    expect(frameBox.left, 0);
+    expect(frameBox.top, 0);
+    expect(frameBox.right, closeTo(1, 0.002));
+    expect(frameBox.bottom, 1);
+  });
 }

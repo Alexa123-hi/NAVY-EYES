@@ -88,8 +88,9 @@ const Map<String, String> cocoLabelsEs = {
 String spanishLabel(String cocoLabel) => cocoLabelsEs[cocoLabel] ?? cocoLabel;
 
 /// Representación en español destinada únicamente a la interfaz de usuario.
-String spanishHorizontalPosition(HorizontalPosition position) => switch (position) {
-  HorizontalPosition.left => 'IZQUIERDA',
-  HorizontalPosition.center => 'FRENTE',
-  HorizontalPosition.right => 'DERECHA',
-};
+String spanishHorizontalPosition(HorizontalPosition position) =>
+    switch (position) {
+      HorizontalPosition.left => 'IZQUIERDA',
+      HorizontalPosition.center => 'FRENTE',
+      HorizontalPosition.right => 'DERECHA',
+    };

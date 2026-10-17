@@ -1,0 +1,2 @@
+# Copiar como .dev.vars solo para desarrollo local. .dev.vars está ignorado.
+ORS_API_KEY=replace_with_a_local_development_key

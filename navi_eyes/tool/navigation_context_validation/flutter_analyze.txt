@@ -1,0 +1,3 @@
+Analyzing navi_eyes...                                          
+No issues found! (ran in 9.7s)
+

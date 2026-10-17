@@ -1,6 +1,8 @@
 import 'dart:ui';
 import 'dart:typed_data';
 
+import 'color_observation.dart';
+
 enum HorizontalPosition { left, center, right }
 
 extension HorizontalPositionLabel on HorizontalPosition {
@@ -17,6 +19,7 @@ class DetectedObject {
     required this.horizontalPosition,
     required this.relativeArea,
     required this.timestamp,
+    this.colorObservation,
   });
 
   final String label;
@@ -29,6 +32,20 @@ class DetectedObject {
   final HorizontalPosition horizontalPosition;
   final double relativeArea;
   final DateTime timestamp;
+  final ColorObservation? colorObservation;
+
+  DetectedObject copyWith({ColorObservation? colorObservation}) =>
+      DetectedObject(
+        label: label,
+        confidence: confidence,
+        boundingBox: boundingBox,
+        centerX: centerX,
+        centerY: centerY,
+        horizontalPosition: horizontalPosition,
+        relativeArea: relativeArea,
+        timestamp: timestamp,
+        colorObservation: colorObservation ?? this.colorObservation,
+      );
 }
 
 class DetectionResult {
@@ -39,6 +56,7 @@ class DetectionResult {
     required this.frameWidth,
     required this.frameHeight,
     this.debugRgbFrame,
+    this.orientedRgbFrame,
   });
 
   final List<DetectedObject> objects;
@@ -48,6 +66,10 @@ class DetectionResult {
   final int frameWidth;
   final int frameHeight;
   final Uint8List? debugRgbFrame;
+
+  /// Buffer RGB orientado compartido con YOLO/ColorAnalyzer.
+  /// Es prestado y puede reutilizarse en el siguiente frame.
+  final Uint8List? orientedRgbFrame;
 }
 
 class PipelineMetrics {
@@ -57,9 +79,12 @@ class PipelineMetrics {
     required this.rotation,
     required this.resize,
     required this.tensorPreparation,
+    required this.flutterToNative,
+    required this.nativeToFlutter,
     required this.tflite,
     required this.postprocess,
     required this.boundingBoxTransform,
+    required this.colorAnalysis,
     required this.total,
   });
 
@@ -68,9 +93,14 @@ class PipelineMetrics {
   final Duration rotation;
   final Duration resize;
   final Duration tensorPreparation;
+  final Duration flutterToNative;
+  final Duration nativeToFlutter;
+
+  /// Tiempo de ejecución nativa. Se conserva el nombre por compatibilidad.
   final Duration tflite;
   final Duration postprocess;
   final Duration boundingBoxTransform;
+  final Duration colorAnalysis;
   final Duration total;
 
   Duration get uiPreprocessing =>

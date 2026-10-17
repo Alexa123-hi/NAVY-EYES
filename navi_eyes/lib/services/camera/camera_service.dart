@@ -5,77 +5,225 @@ import 'package:flutter/foundation.dart';
 
 typedef CameraFrameHandler = FutureOr<void> Function(CameraImage image);
 
+bool cameraResultBelongsToSession({
+  required int frameGeneration,
+  required int currentGeneration,
+  required bool active,
+}) => active && frameGeneration == currentGeneration;
+
 enum CameraServiceStatus {
   idle,
   initializing,
   ready,
+  stopping,
   permissionDenied,
   unavailable,
   error,
+  disposed,
+}
+
+abstract interface class CameraSession {
+  CameraController? get previewController;
+  bool get isInitialized;
+  bool get isStreamingImages;
+  String get description;
+
+  Future<void> initialize();
+  Future<void> startImageStream(void Function(CameraImage image) onFrame);
+  Future<void> stopImageStream();
+  Future<void> dispose();
+}
+
+abstract interface class CameraSessionFactory {
+  Future<CameraSession?> createBackCameraSession();
+}
+
+class PluginCameraSessionFactory implements CameraSessionFactory {
+  const PluginCameraSessionFactory();
+
+  @override
+  Future<CameraSession?> createBackCameraSession() async {
+    final cameras = await availableCameras();
+    final backCameras = cameras.where(
+      (camera) => camera.lensDirection == CameraLensDirection.back,
+    );
+    if (backCameras.isEmpty) return null;
+    return _PluginCameraSession(
+      CameraController(
+        backCameras.first,
+        ResolutionPreset.medium,
+        enableAudio: false,
+        imageFormatGroup: ImageFormatGroup.yuv420,
+      ),
+    );
+  }
+}
+
+class _PluginCameraSession implements CameraSession {
+  _PluginCameraSession(this.controller);
+
+  final CameraController controller;
+
+  @override
+  CameraController get previewController => controller;
+  @override
+  bool get isInitialized => controller.value.isInitialized;
+  @override
+  bool get isStreamingImages => controller.value.isStreamingImages;
+  @override
+  String get description =>
+      'preset=medium, previewSize=${controller.value.previewSize}, '
+      'sensorOrientation=${controller.description.sensorOrientation}°, '
+      'format=yuv420';
+  @override
+  Future<void> initialize() => controller.initialize();
+  @override
+  Future<void> startImageStream(void Function(CameraImage image) onFrame) =>
+      controller.startImageStream(onFrame);
+  @override
+  Future<void> stopImageStream() => controller.stopImageStream();
+  @override
+  Future<void> dispose() => controller.dispose();
 }
 
 class CameraService extends ChangeNotifier {
-  CameraController? _controller;
+  CameraService({CameraSessionFactory? sessionFactory})
+    : _sessionFactory = sessionFactory ?? const PluginCameraSessionFactory();
+
+  final CameraSessionFactory _sessionFactory;
+  CameraSession? _session;
   CameraFrameHandler? _frameHandler;
   CameraServiceStatus _status = CameraServiceStatus.idle;
   String? _errorMessage;
-  bool _isProcessingFrame = false;
   bool _acceptFrames = false;
   bool _loggedFrameFormat = false;
-  bool _isDisposed = false;
-  int _initializationId = 0;
+  bool _wantsRunning = false;
+  bool _workerActive = false;
+  bool _closed = false;
+  int _generation = 0;
+  Future<void> _lifecycleTask = Future<void>.value();
+  Future<void>? _activeFrame;
 
-  CameraController? get controller => _controller;
+  CameraController? get controller => _session?.previewController;
   CameraServiceStatus get status => _status;
   String? get errorMessage => _errorMessage;
+  int get generation => _generation;
+  bool get acceptsFrames => _acceptFrames && !_closed;
   bool get isReady =>
       _status == CameraServiceStatus.ready &&
-      (_controller?.value.isInitialized ?? false);
+      (_session?.isInitialized ?? false);
 
-  Future<void> initialize({CameraFrameHandler? onFrame}) async {
-    if (_status == CameraServiceStatus.initializing || isReady) return;
+  Future<void> initialize({CameraFrameHandler? onFrame}) {
     if (onFrame != null) _frameHandler = onFrame;
-    final initializationId = ++_initializationId;
-    _setState(CameraServiceStatus.initializing);
+    if (_closed) return Future<void>.value();
+    if (_status == CameraServiceStatus.initializing) {
+      _log('initialize ignored: already initializing');
+      return _lifecycleTask;
+    }
+    if (_status == CameraServiceStatus.ready) {
+      _log('initialize ignored: already running');
+      return _lifecycleTask;
+    }
+    _wantsRunning = true;
+    _generation++;
+    return _ensureLifecycleWorker();
+  }
 
+  Future<void> resume() {
+    if (_closed) return Future<void>.value();
+    if (_status == CameraServiceStatus.ready) {
+      _log('resume ignored: already running');
+      return _lifecycleTask;
+    }
+    if (_status == CameraServiceStatus.initializing || _wantsRunning) {
+      _log('initialize ignored: already initializing');
+      return _lifecycleTask;
+    }
+    return initialize(onFrame: _frameHandler);
+  }
+
+  Future<void> suspend() {
+    if (_closed) return _lifecycleTask;
+    _wantsRunning = false;
+    _acceptFrames = false;
+    _generation++;
+    return _ensureLifecycleWorker();
+  }
+
+  Future<void> close() {
+    if (_closed) return _lifecycleTask;
+    _closed = true;
+    _wantsRunning = false;
+    _acceptFrames = false;
+    _generation++;
+    return _ensureLifecycleWorker();
+  }
+
+  Future<void> _ensureLifecycleWorker() {
+    if (_workerActive) return _lifecycleTask;
+    _workerActive = true;
+    _lifecycleTask = _driveLifecycle().whenComplete(() {
+      _workerActive = false;
+      if (_needsLifecycleWork) unawaited(_ensureLifecycleWorker());
+    });
+    return _lifecycleTask;
+  }
+
+  bool get _needsLifecycleWork =>
+      (_wantsRunning && _session == null && !_closed) ||
+      ((!_wantsRunning || _closed) && _session != null);
+
+  Future<void> _driveLifecycle() async {
+    while (true) {
+      if ((!_wantsRunning || _closed) && _session != null) {
+        await _stopCurrentSession();
+        continue;
+      }
+      if (_wantsRunning && !_closed && _session == null) {
+        await _initializeOneSession();
+        continue;
+      }
+      if (_closed && _status != CameraServiceStatus.disposed) {
+        _setState(CameraServiceStatus.disposed);
+        _log('state=disposed');
+      }
+      return;
+    }
+  }
+
+  Future<void> _initializeOneSession() async {
+    final sessionGeneration = _generation;
+    _setState(CameraServiceStatus.initializing);
+    _log('state=initializing');
+    CameraSession? newSession;
     try {
-      final cameras = await availableCameras();
-      final backCameras = cameras.where(
-        (camera) => camera.lensDirection == CameraLensDirection.back,
-      );
-      if (backCameras.isEmpty) {
+      newSession = await _sessionFactory.createBackCameraSession();
+      if (newSession == null) {
+        _wantsRunning = false;
         _setState(
           CameraServiceStatus.unavailable,
           'No se encontró una cámara trasera disponible.',
         );
         return;
       }
-
-      final newController = CameraController(
-        backCameras.first,
-        ResolutionPreset.medium,
-        enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.yuv420,
-      );
-      await newController.initialize();
-      if (_isDisposed || initializationId != _initializationId) {
-        await newController.dispose();
+      await newSession.initialize();
+      if (_isStale(sessionGeneration)) {
+        await newSession.dispose();
         return;
       }
-
-      _controller = newController;
-      if (kDebugMode) {
-        debugPrint(
-          'NAVI-EYES.Camera: preset=medium, previewSize='
-          '${newController.value.previewSize}, sensorOrientation='
-          '${newController.description.sensorOrientation}°, format=yuv420',
-        );
-      }
-      await _startImageStream();
+      _session = newSession;
+      if (kDebugMode) debugPrint('NAVI-EYES.Camera: ${newSession.description}');
+      await _startImageStream(newSession, sessionGeneration);
+      if (_isStale(sessionGeneration)) return;
       _setState(CameraServiceStatus.ready);
+      _log('state=running');
     } on CameraException catch (error) {
-      if (_isDisposed || initializationId != _initializationId) return;
-      await _releaseController();
+      if (newSession != null && !identical(_session, newSession)) {
+        await _safeDispose(newSession);
+      }
+      if (_isStale(sessionGeneration)) return;
+      _wantsRunning = false;
+      await _stopCurrentSession();
       if (_isPermissionError(error.code)) {
         _setState(
           CameraServiceStatus.permissionDenied,
@@ -84,71 +232,102 @@ class CameraService extends ChangeNotifier {
       } else {
         _setState(CameraServiceStatus.error, _cameraErrorMessage(error));
       }
-    } catch (_) {
-      if (_isDisposed || initializationId != _initializationId) return;
-      await _releaseController();
-      _setState(CameraServiceStatus.error, 'No fue posible iniciar la cámara.');
+    } catch (error) {
+      if (newSession != null && !identical(_session, newSession)) {
+        await _safeDispose(newSession);
+      }
+      if (_isStale(sessionGeneration)) return;
+      _wantsRunning = false;
+      await _stopCurrentSession();
+      _setState(
+        CameraServiceStatus.error,
+        'No fue posible iniciar la cámara: $error',
+      );
     }
   }
 
-  Future<void> resume() => initialize(onFrame: _frameHandler);
+  bool _isStale(int sessionGeneration) =>
+      _closed || !_wantsRunning || sessionGeneration != _generation;
 
-  Future<void> suspend() async {
-    _initializationId++;
-    await _releaseController();
-    _setState(CameraServiceStatus.idle);
-  }
-
-  Future<void> _startImageStream() async {
-    final currentController = _controller;
-    if (currentController == null ||
-        currentController.value.isStreamingImages) {
-      return;
-    }
-
+  Future<void> _startImageStream(
+    CameraSession session,
+    int sessionGeneration,
+  ) async {
+    if (session.isStreamingImages || _isStale(sessionGeneration)) return;
     _acceptFrames = true;
-    await currentController.startImageStream((image) async {
+    await session.startImageStream((image) {
+      if (!_acceptFrames ||
+          sessionGeneration != _generation ||
+          _closed ||
+          _activeFrame != null) {
+        return;
+      }
       final handler = _frameHandler;
-      if (!_acceptFrames || handler == null || _isProcessingFrame) return;
+      if (handler == null) return;
       if (!_loggedFrameFormat && kDebugMode) {
         _loggedFrameFormat = true;
         debugPrint(
           'NAVI-EYES.Camera: frame=${image.width}x${image.height}, '
-          'format=${image.format.group}, planes=${image.planes.length}, '
-          'bytesPerRow=${image.planes.map((plane) => plane.bytesPerRow).toList()}, '
-          'bytesPerPixel=${image.planes.map((plane) => plane.bytesPerPixel).toList()}, '
-          'planeBytes=${image.planes.map((plane) => plane.bytes.length).toList()}',
+          'format=${image.format.group}, planes=${image.planes.length}',
         );
       }
-      _isProcessingFrame = true;
-      try {
-        await handler(image);
-      } finally {
-        _isProcessingFrame = false;
-      }
+      final frame = _runFrameHandler(handler, image);
+      _activeFrame = frame;
+      unawaited(
+        frame.whenComplete(() {
+          if (identical(_activeFrame, frame)) _activeFrame = null;
+          if (sessionGeneration != _generation) _log('late frame ignored');
+        }),
+      );
     });
+    _log('stream=start');
   }
 
-  Future<void> _releaseController() async {
-    final oldController = _controller;
-    _controller = null;
-    _acceptFrames = false;
-    if (oldController == null) return;
+  Future<void> _runFrameHandler(
+    CameraFrameHandler handler,
+    CameraImage image,
+  ) async {
     try {
-      if (oldController.value.isStreamingImages) {
-        await oldController.stopImageStream();
+      await handler(image);
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('NAVI-EYES.CameraLifecycle: frame handler error: $error');
+      }
+    }
+  }
+
+  Future<void> _stopCurrentSession() async {
+    final oldSession = _session;
+    _session = null;
+    _acceptFrames = false;
+    if (oldSession == null) return;
+    _setState(CameraServiceStatus.stopping);
+    _log('state=stopping');
+    try {
+      if (oldSession.isStreamingImages) {
+        await oldSession.stopImageStream();
+        _log('stream=stop');
       }
     } on CameraException {
-      // Android puede cerrar la cámara antes de que la aplicación se suspenda.
+      // Android puede cerrar la superficie antes de notificar el lifecycle.
     }
-    await oldController.dispose();
+    final activeFrame = _activeFrame;
+    if (activeFrame != null) await activeFrame;
+    await _safeDispose(oldSession);
+    if (_closed) {
+      _setState(CameraServiceStatus.disposed);
+      _log('state=disposed');
+    } else if (!_wantsRunning) {
+      _setState(CameraServiceStatus.idle);
+    }
   }
 
-  Future<void> close() async {
-    if (_isDisposed) return;
-    _isDisposed = true;
-    _initializationId++;
-    await _releaseController();
+  Future<void> _safeDispose(CameraSession session) async {
+    try {
+      await session.dispose();
+    } on CameraException {
+      // El recurso ya puede haber sido liberado por Android.
+    }
   }
 
   bool _isPermissionError(String code) =>
@@ -166,7 +345,13 @@ class CameraService extends ChangeNotifier {
   void _setState(CameraServiceStatus newStatus, [String? message]) {
     _status = newStatus;
     _errorMessage = message;
-    if (!_isDisposed) notifyListeners();
+    if (!_closed) notifyListeners();
+  }
+
+  void _log(String message) {
+    if (kDebugMode) {
+      debugPrint('NAVI-EYES.CameraLifecycle: generation=$_generation $message');
+    }
   }
 
   @override

@@ -1,0 +1,2 @@
+651415f1774e02d06de946eccf2e6dbbc5f499a9e932d9de7ada3d59637d2e8e  tflite/depth_anything_v2_small.tflite
+f74509422e4a9270a354b249a9193abdd4903354be63701262238a7f4b869611  tflite/depth_anything_v2_small_wi8_afp32.tflite

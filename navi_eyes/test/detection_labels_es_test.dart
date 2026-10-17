@@ -17,10 +17,10 @@ void main() {
     });
 
     test('incluye las 80 categorías utilizadas por el detector', () {
-      expect(cocoCategoryLabels, hasLength(80));
+      expect(yoloCocoLabels, hasLength(80));
       expect(cocoLabelsEs, hasLength(80));
       expect(
-        cocoCategoryLabels.values.where((label) => !cocoLabelsEs.containsKey(label)),
+        yoloCocoLabels.where((label) => !cocoLabelsEs.containsKey(label)),
         isEmpty,
       );
     });

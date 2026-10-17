@@ -1,0 +1,282 @@
+00:00 +0: loading C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/analysis_coordinator_test.dart
+00:00 +0: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/analysis_coordinator_test.dart: scheduler respeta intervalo configurable y no crea cola
+00:00 +1: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/analysis_coordinator_test.dart: una inferencia activa descarta solicitudes simultáneas
+00:00 +2: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/analysis_coordinator_test.dart: resultado tardío no actualiza una generación cerrada
+NAVI-EYES.Depth: late result ignored generation=4
+00:00 +3: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/analysis_coordinator_test.dart: fallo Depth queda aislado y marca solo el componente
+00:00 +4: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/analysis_coordinator_test.dart: suspend y dispose liberan lifecycle de forma idempotente
+00:00 +5: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/analysis_coordinator_test.dart: scheduler adquiere copia del RGB aceptado
+00:00 +6: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/analysis_coordinator_test.dart: SegFormer respeta stagger, intervalo y copia solo al aceptar
+00:00 +7: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/analysis_coordinator_test.dart: SegFormer descarta si está ocupado y no crea cola
+00:00 +8: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/analysis_coordinator_test.dart: resultado SegFormer tardío se ignora y error queda aislado
+NAVI-EYES.SegFormer: late result ignored generation=10
+00:01 +9: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: initialize concurrente crea e inicia una sola sesión
+NAVI-EYES.CameraLifecycle: generation=1 state=initializing
+NAVI-EYES.CameraLifecycle: generation=1 initialize ignored: already initializing
+NAVI-EYES.Camera: fake
+NAVI-EYES.CameraLifecycle: generation=1 stream=start
+NAVI-EYES.CameraLifecycle: generation=1 state=running
+NAVI-EYES.CameraLifecycle: generation=2 state=stopping
+NAVI-EYES.CameraLifecycle: generation=2 stream=stop
+NAVI-EYES.CameraLifecycle: generation=2 state=disposed
+00:01 +10: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: ColorAnalyzer con colores uniformes clasifica rojo
+00:01 +11: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: initialize y resume mientras running se ignoran
+NAVI-EYES.CameraLifecycle: generation=1 state=initializing
+00:01 +12: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: initialize y resume mientras running se ignoran
+NAVI-EYES.Camera: fake
+NAVI-EYES.CameraLifecycle: generation=1 stream=start
+NAVI-EYES.CameraLifecycle: generation=1 state=running
+NAVI-EYES.CameraLifecycle: generation=1 initialize ignored: already running
+NAVI-EYES.CameraLifecycle: generation=1 resume ignored: already running
+NAVI-EYES.CameraLifecycle: generation=1 resume ignored: already running
+NAVI-EYES.CameraLifecycle: generation=2 state=stopping
+NAVI-EYES.CameraLifecycle: generation=2 stream=stop
+NAVI-EYES.CameraLifecycle: generation=2 state=disposed
+00:01 +13: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: ColorAnalyzer con colores uniformes clasifica azul
+00:01 +14: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: close doble libera la sesión exactamente una vez
+NAVI-EYES.CameraLifecycle: generation=1 state=initializing
+NAVI-EYES.Camera: fake
+NAVI-EYES.CameraLifecycle: generation=1 stream=start
+NAVI-EYES.CameraLifecycle: generation=1 state=running
+NAVI-EYES.CameraLifecycle: generation=2 state=stopping
+NAVI-EYES.CameraLifecycle: generation=2 stream=stop
+NAVI-EYES.CameraLifecycle: generation=2 state=disposed
+00:01 +15: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: ColorAnalyzer con colores uniformes clasifica amarillo
+00:01 +16: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: resume repetido después de suspend crea una sola sesión nueva
+NAVI-EYES.CameraLifecycle: generation=1 state=initializing
+NAVI-EYES.Camera: fake
+NAVI-EYES.CameraLifecycle: generation=1 stream=start
+00:01 +17: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: resume repetido después de suspend crea una sola sesión nueva
+NAVI-EYES.CameraLifecycle: generation=1 state=running
+NAVI-EYES.CameraLifecycle: generation=2 state=stopping
+NAVI-EYES.CameraLifecycle: generation=2 stream=stop
+NAVI-EYES.CameraLifecycle: generation=3 state=initializing
+NAVI-EYES.CameraLifecycle: generation=3 initialize ignored: already initializing
+NAVI-EYES.CameraLifecycle: generation=3 initialize ignored: already initializing
+NAVI-EYES.Camera: fake
+NAVI-EYES.CameraLifecycle: generation=3 stream=start
+NAVI-EYES.CameraLifecycle: generation=3 state=running
+NAVI-EYES.CameraLifecycle: generation=4 state=stopping
+NAVI-EYES.CameraLifecycle: generation=4 stream=stop
+NAVI-EYES.CameraLifecycle: generation=4 state=disposed
+00:01 +18: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: ColorAnalyzer con colores uniformes clasifica morado
+00:01 +19: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: stopping y disposed dejan de aceptar frames inmediatamente
+00:01 +20: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: stopping y disposed dejan de aceptar frames inmediatamente
+NAVI-EYES.CameraLifecycle: generation=1 state=initializing
+NAVI-EYES.Camera: fake
+NAVI-EYES.CameraLifecycle: generation=1 stream=start
+NAVI-EYES.CameraLifecycle: generation=1 state=running
+NAVI-EYES.CameraLifecycle: generation=2 state=stopping
+NAVI-EYES.CameraLifecycle: generation=2 stream=stop
+NAVI-EYES.CameraLifecycle: generation=3 state=disposed
+00:01 +21: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: ColorAnalyzer con colores uniformes clasifica marrón
+00:01 +22: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: un resultado de una generación anterior se ignora
+00:01 +23: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: ColorAnalyzer con colores uniformes clasifica blanco
+00:01 +24: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: un error queda estable y no inicia un retry automático
+00:01 +25: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: un error queda estable y no inicia un retry automático
+NAVI-EYES.CameraLifecycle: generation=1 state=initializing
+00:01 +26: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/camera_service_test.dart: un error queda estable y no inicia un retry automático
+NAVI-EYES.CameraLifecycle: generation=2 state=disposed
+00:01 +27: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: ColorAnalyzer con colores uniformes clasifica negro
+00:01 +28: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: histograma dominante 70 % rojo y 30 % azul produce rojo
+00:01 +29: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: histograma dominante 70 % azul y 30 % rojo produce azul
+00:01 +30: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: histograma dominante empate 50/50 se mantiene UNKNOWN con confidence baja
+00:01 +31: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: histograma dominante 52 % dominante y 15 % segundo acepta mayoría claramente separada
+00:01 +32: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: histograma dominante 49 % dominante y 45 % segundo sigue UNKNOWN por margen bajo
+00:01 +33: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: histograma dominante 45 % dominante y 20 % segundo sigue UNKNOWN sin mayoría
+00:01 +34: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: recorte interior elimina un borde azul contaminante
+00:01 +35: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: región con evidencia insuficiente produce UNKNOWN
+00:01 +36: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_analyzer_test.dart: rechaza un buffer RGB con longitud incorrecta
+00:01 +37: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_detection_integration_test.dart: una bounding box válida analiza exactamente su región RGB
+00:01 +38: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_detection_integration_test.dart: dos objetos en regiones diferentes reciben colores independientes
+00:01 +39: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_detection_integration_test.dart: una bounding box parcialmente externa se limita de forma segura
+00:01 +40: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_detection_integration_test.dart: una bounding box degenerada no falla y queda sin color
+00:01 +41: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_detection_integration_test.dart: UNKNOWN conserva íntegramente la detección YOLO
+00:01 +42: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_detection_integration_test.dart: traffic light omite por completo el analizador general
+00:01 +43: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_detection_integration_test.dart: orientación conserva izquierda/derecha y arriba/abajo
+00:01 +44: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_detection_integration_test.dart: un resultado de color tardío no actualiza una generación cerrada
+00:02 +45: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_detection_integration_test.dart: la asociación conserva orden, identidad semántica y bounding boxes
+00:02 +46: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/color_detection_integration_test.dart: agregar color no modifica confidence YOLO
+00:02 +47: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_inference_bridge_test.dart: bridge conserva buffers Float32 tipados sin List<double>
+00:03 +48: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_integration_test.dart: contrato y preprocesamiento Depth contrato es FLOAT32 NCHW 686x518
+00:03 +49: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_integration_test.dart: contrato y preprocesamiento Depth normalización ImageNet y planos NCHW son correctos
+00:03 +50: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_integration_test.dart: contrato y preprocesamiento Depth izquierda y derecha conservan la orientación del RGB compartido
+00:03 +51: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_integration_test.dart: contrato y preprocesamiento Depth bicúbico optimizado conserva la formulación de referencia
+00:03 +52: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_integration_test.dart: contrato y preprocesamiento Depth rechaza RGB con dimensiones incoherentes
+00:03 +53: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_model_contract_test.dart: Depth Anything V2 Small tiene el contrato LiteRT inspeccionado
+00:03 +54: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_model_contract_test.dart: Depth Anything V2 Small tiene el contrato LiteRT inspeccionado
+00:03 +55: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_model_contract_test.dart: Depth Anything V2 Small tiene el contrato LiteRT inspeccionado
+00:03 +56: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_model_contract_test.dart: Depth Anything V2 Small tiene el contrato LiteRT inspeccionado
+00:03 +57: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_model_contract_test.dart: Depth Anything V2 Small tiene el contrato LiteRT inspeccionado
+00:03 +58: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_model_contract_test.dart: Depth Anything V2 Small tiene el contrato LiteRT inspeccionado
+00:03 +59: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_model_contract_test.dart: Depth Anything V2 Small tiene el contrato LiteRT inspeccionado
+00:03 +60: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/depth_integration_test.dart: servicio mantiene runtime persistente y libera una sola vez
+NAVI-EYES.DepthPerf: generation=9 schedulerWait=2.0ms rgbCopy=3.0ms isolateDispatch=18.3ms preprocess=101.5ms dartInputCheck=0.0ms dartToKotlin=0.0ms nativeQueueWait=0.0ms inputWrite=0.0ms liteRT=1.2ms outputRead=0.0ms nativeOutputCheck=0.0ms kotlinToDart=0.0ms dartOutputCheck=0.0ms summaryDispatch=2.6ms summary=19.7ms total=156.4ms L=0.500 F=0.500 R=0.500
+00:04 +61: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_class_filter_test.dart: conserva las clases KEEP anteriores y las nuevas clases útiles
+00:04 +62: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_class_filter_test.dart: marca cuchillo y tijeras como peligros potenciales sin alarmar
+00:04 +63: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_class_filter_test.dart: mantiene clases IGNORE descartadas y PENDING visibles
+00:04 +64: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_class_filter_test.dart: metadata cubre una vez y en orden las 80 clases COCO originales
+00:04 +65: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_class_filter_test.dart: traducciones nuevas corresponden a las etiquetas COCO
+00:04 +66: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_class_filter_test.dart: umbrales y límites del detector permanecen intactos
+00:04 +67: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_labels_es_test.dart: etiquetas COCO en español traduce categorías representativas
+00:04 +68: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_labels_es_test.dart: etiquetas COCO en español conserva como fallback una etiqueta desconocida
+00:04 +69: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_labels_es_test.dart: etiquetas COCO en español incluye las 80 categorías utilizadas por el detector
+00:04 +70: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_labels_es_test.dart: representa las posiciones horizontales en español
+00:05 +71: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_math_test.dart: posición horizontal clasifica LEFT
+00:05 +72: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_math_test.dart: posición horizontal clasifica CENTER e incluye el límite izquierdo
+00:05 +73: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_math_test.dart: posición horizontal clasifica RIGHT e incluye el límite derecho
+00:05 +74: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_math_test.dart: normaliza y limita valores al rango 0..1
+00:05 +75: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_math_test.dart: normaliza una caja y calcula el área relativa
+00:05 +76: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_math_test.dart: tasa monotónica de inferencia calcula inferencias completadas por segundo
+00:05 +77: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_math_test.dart: tasa monotónica de inferencia nunca produce una tasa negativa
+00:05 +78: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_math_test.dart: center crop 480x720 conserva proporción y se puede invertir
+00:05 +79: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/detection_math_test.dart: letterbox 480x720 revierte cajas al frame orientado
+00:05 +80: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: LocationService solicita permiso cuando está denegado y devuelve ubicación válida
+00:05 +81: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: LocationService no solicita ubicación en segundo plano y trata permiso permanente
+00:05 +82: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: LocationService detecta GPS desactivado antes de consultar permisos
+00:05 +83: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: LocationService marca ubicación antigua como stale y filtra rumbo no fiable
+00:05 +84: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: LocationService expone errores del proveedor en vez de ocultarlos
+00:05 +85: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: modelos y matemáticas GPS rechaza coordenadas inválidas de observación
+00:05 +86: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: modelos y matemáticas GPS calcula distancia y bearing geográficos
+00:05 +87: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: modelos y matemáticas GPS calcula dirección relativa sin aceptar heading inválido
+00:05 +88: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: modelos y matemáticas GPS valida y normaliza destino
+00:05 +89: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: modelos y matemáticas GPS rechaza rutas con geometría o métricas inválidas
+00:05 +90: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: modelos y matemáticas GPS NavigationFeatures conserva máscara para ceros y ausencias
+00:05 +91: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: proveedor de rutas FakeRoutingService funciona sin Internet ni credenciales
+00:05 +92: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: proveedor de rutas ProxyRoutingService queda NOT CONFIGURED sin endpoint y no hace llamadas
+00:05 +93: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: proveedor de rutas proxy configurable decodifica ruta sin llamadas de red reales
+00:05 +94: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: proveedor de rutas decodifica geometría encoded-polyline estándar usada por ORS
+00:05 +95: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: proveedor de rutas error HTTP del proxy se propaga
+00:05 +96: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: proveedor de rutas rechaza endpoint proxy sin HTTPS
+00:05 +97: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: NavigationCoordinator solicita ruta, actualiza próxima maniobra e inicia/detiene
+00:05 +98: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: NavigationCoordinator bloquea precisión insuficiente y ubicaciones stale
+00:05 +99: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: NavigationCoordinator reporta GPS desactivado y error del proveedor
+00:05 +100: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: NavigationCoordinator controla recálculo por desviación e intervalo mínimo
+00:05 +101: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: NavigationCoordinator un recálculo fallido también respeta el intervalo mínimo
+00:05 +102: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: NavigationCoordinator una ruta de proveedor real no se etiqueta como simulada
+00:05 +103: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: NavigationCoordinator FakeRoutingService expone fallos de proveedor
+00:05 +104: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/gps_navigation_test.dart: NavigationCoordinator mantiene separado el vector de YOLO/Depth/SegFormer
+00:05 +105: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/litert_inference_bridge_test.dart: serializa Float32 en orden y deserializa 705600 valores
+00:06 +106: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/litert_inference_bridge_test.dart: propaga un error nativo de inferencia
+00:06 +107: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/litert_inference_bridge_test.dart: rechaza una segunda inferencia mientras la primera está activa
+00:06 +108: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: contexto omite GPS ausente, antiguo o impreciso con mismos umbrales
+00:06 +109: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:07 +110: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:07 +111: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:07 +112: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:07 +113: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:07 +114: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:07 +115: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:07 +116: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +117: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +118: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +119: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +120: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +121: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +122: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +123: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +124: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +125: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +126: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +127: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:08 +128: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +129: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +130: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +131: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +132: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +133: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +134: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +135: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +136: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +137: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +138: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +139: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +140: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +141: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +142: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +143: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +144: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +145: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +146: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +147: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +148: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +149: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +150: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +151: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +152: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +153: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +154: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +155: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +156: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +157: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +158: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:09 +159: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:10 +160: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:10 +161: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:10 +162: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:10 +163: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:10 +164: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:10 +165: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:10 +166: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:10 +167: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:10 +168: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: disabled, sin stream adicional y ajustes oficiales
+00:10 +169: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_map_search_test.dart: selección por nombre convierte destino y pide una sola ruta
+00:10 +170: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: se abre desde la acción de navegación de inicio
+00:10 +171: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: se abre desde la acción de navegación de inicio
+00:10 +172: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_gps_context_test.dart: Comprobar GPS: denied, sin stream adicional y ajustes oficiales
+00:10 +173: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_map_search_test.dart: búsqueda vacía o fallida presenta estado accesible sin ruta
+00:10 +174: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_map_search_test.dart: búsqueda vacía o fallida presenta estado accesible sin ruta
+00:10 +175: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_map_search_test.dart: búsqueda vacía o fallida presenta estado accesible sin ruta
+00:10 +176: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_map_search_test.dart: búsqueda vacía o fallida presenta estado accesible sin ruta
+00:11 +177: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:11 +178: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:11 +179: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:11 +180: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:11 +181: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:11 +182: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:11 +183: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:11 +184: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:11 +185: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:12 +186: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:12 +186: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_map_search_test.dart: mapa conserva exactamente ORS y actualiza marcador desde el único stream GPS
+  [1m[flutter_map][0m
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:12 +187: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:12 +188: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:12 +188: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_map_search_test.dart: mapa sin geometría presenta aviso sin inventar una línea
+  [1m[flutter_map][0m
+    We want to help keep OpenStreetMap available for everyone. Our examples
+    and demo app use the public tile servers, but they are NOT free to use by
+    everyone! Please review whether the OpenStreetMap tile servers are suitable
+    for your project.
+    See:
+      * https://operations.osmfoundation.org/policies/tiles (OSM Tile Usage Policy)
+      * https://docs.fleaflet.dev/osm-warn for more information about this warning
+00:12 +189: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/navigation_screen_test.dart: la pantalla permite GPS, destino y ruta Fake accesibles
+00:12 +190: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:12 +191: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +192: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +193: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +194: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +195: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +196: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +197: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +198: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +199: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +200: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +201: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +202: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +202: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/yolo_box_geometry_test.dart: una caja degenerada se rechaza antes del overlay
+NAVI-EYES.BoxTrace: invalid normalized box rejected: Rect.fromLTRB(0.0, 0.0, 0.0, 0.0) decoded640=Rect.fromLTRB(0.0, 0.0, 0.0, 0.0)
+00:13 +203: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +204: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: muestra la pantalla principal accesible
+00:13 +205: C:/Users/velan/OneDrive/Documents/SEMESTRE 8/IA/PROYECTO_NAVI-EYES/navi_eyes/test/widget_test.dart: abre la vista de cámara desde reconocer entorno
+NAVI-EYES.CameraLifecycle: generation=1 state=initializing
+00:13 +206: All tests passed!
+

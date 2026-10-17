@@ -1,0 +1,85 @@
+﻿ M navi_eyes/.gitignore
+ M navi_eyes/android/app/build.gradle.kts
+ M navi_eyes/android/app/src/main/AndroidManifest.xml
+ M navi_eyes/android/app/src/main/kotlin/com/navieyes/navi_eyes/MainActivity.kt
+ M navi_eyes/android/settings.gradle.kts
+ D navi_eyes/assets/models/efficientdet_lite0.tflite
+ M navi_eyes/docs/MODEL_SELECTION.md
+ M navi_eyes/docs/MULTI_MODEL_ARCHITECTURE.md
+ M navi_eyes/lib/config/detection_config.dart
+ M navi_eyes/lib/localization/detection_labels_es.dart
+ M navi_eyes/lib/models/detected_object.dart
+ M navi_eyes/lib/screens/camera_preview_screen.dart
+ M navi_eyes/lib/screens/home_screen.dart
+ M navi_eyes/lib/services/camera/camera_service.dart
+ M navi_eyes/lib/services/detection/detection_math.dart
+ M navi_eyes/lib/services/detection/object_detection_service.dart
+ M navi_eyes/pubspec.lock
+ M navi_eyes/pubspec.yaml
+ M navi_eyes/test/detection_labels_es_test.dart
+ M navi_eyes/test/detection_math_test.dart
+ M navi_eyes/test/object_detection_service_test.dart
+ M navi_eyes/test/widget_test.dart
+?? navi_eyes/android/app/src/main/kotlin/com/navieyes/navi_eyes/DepthLiteRtRunner.kt
+?? navi_eyes/android/app/src/main/kotlin/com/navieyes/navi_eyes/SegmentationLiteRtRunner.kt
+?? navi_eyes/android/depthSmoke/
+?? navi_eyes/android/litert2Smoke/
+?? navi_eyes/android/segmentationSmoke/
+?? navi_eyes/assets/models/depth_anything_v2_small_wi8_afp32.tflite
+?? navi_eyes/assets/models/segformer_b0_ade20k_float.tflite
+?? navi_eyes/assets/models/yolo26n_w8a32.tflite
+?? navi_eyes/docs/CAMERA_LIFECYCLE.md
+?? navi_eyes/docs/COLOR_RECOGNITION.md
+?? navi_eyes/docs/DEPTH_ANYTHING_V2_PHASE1.md
+?? navi_eyes/docs/DEPTH_INTEGRATION.md
+?? navi_eyes/docs/GOOGLE_ROUTES_PROXY.md
+?? navi_eyes/docs/GPS_NAVIGATION.md
+?? navi_eyes/docs/LITERT_PRODUCTION_MIGRATION.md
+?? navi_eyes/docs/OPENROUTESERVICE_PROXY.md
+?? navi_eyes/docs/SEGFORMER_INTEGRATION.md
+?? navi_eyes/docs/SEGMENTATION_PHASE1.md
+?? navi_eyes/docs/TRAFFIC_LIGHT_MODEL_CONVERSION.md
+?? navi_eyes/docs/TRAFFIC_LIGHT_MODEL_SELECTION.md
+?? navi_eyes/docs/YOLO_BOX_COORDINATES.md
+?? navi_eyes/docs/YOLO_CLASS_FILTER.md
+?? navi_eyes/docs/YOLO_OVERLAY_COORDINATES.md
+?? navi_eyes/docs/segmentation_ade20k_navi_classes.csv
+?? navi_eyes/docs/yolo_coco_class_policy.csv
+?? navi_eyes/lib/config/detection_class_filter.dart
+?? navi_eyes/lib/models/color_observation.dart
+?? navi_eyes/lib/models/depth_observation.dart
+?? navi_eyes/lib/models/location_observation.dart
+?? navi_eyes/lib/models/navigation_destination.dart
+?? navi_eyes/lib/models/navigation_features.dart
+?? navi_eyes/lib/models/navigation_observation.dart
+?? navi_eyes/lib/models/navigation_route.dart
+?? navi_eyes/lib/models/segmentation_observation.dart
+?? navi_eyes/lib/screens/navigation_screen.dart
+?? navi_eyes/lib/services/analysis/
+?? navi_eyes/lib/services/color/
+?? navi_eyes/lib/services/depth/
+?? navi_eyes/lib/services/detection/litert_inference_bridge.dart
+?? navi_eyes/lib/services/detection/overlay_transform.dart
+?? navi_eyes/lib/services/detection/yolo_output_decoder.dart
+?? navi_eyes/lib/services/location/
+?? navi_eyes/lib/services/navigation/
+?? navi_eyes/lib/services/segmentation/
+?? navi_eyes/server/
+?? navi_eyes/test/analysis_coordinator_test.dart
+?? navi_eyes/test/camera_service_test.dart
+?? navi_eyes/test/color_analyzer_test.dart
+?? navi_eyes/test/color_detection_integration_test.dart
+?? navi_eyes/test/depth_inference_bridge_test.dart
+?? navi_eyes/test/depth_integration_test.dart
+?? navi_eyes/test/depth_model_contract_test.dart
+?? navi_eyes/test/detection_class_filter_test.dart
+?? navi_eyes/test/gps_navigation_test.dart
+?? navi_eyes/test/litert_inference_bridge_test.dart
+?? navi_eyes/test/navigation_screen_test.dart
+?? navi_eyes/test/overlay_transform_test.dart
+?? navi_eyes/test/segmentation_inference_bridge_test.dart
+?? navi_eyes/test/segmentation_integration_test.dart
+?? navi_eyes/test/segmentation_model_contract_test.dart
+?? navi_eyes/test/yolo_box_geometry_test.dart
+?? navi_eyes/test/yolo_model_contract_test.dart
+?? navi_eyes/tool/

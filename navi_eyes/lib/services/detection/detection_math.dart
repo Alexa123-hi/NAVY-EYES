@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import '../../models/detected_object.dart';
@@ -81,4 +82,67 @@ class CenterCropTransform {
     bottom: (cropTop + box.bottom * cropSize) / frameHeight,
     right: (cropLeft + box.right * cropSize) / frameWidth,
   );
+}
+
+class LetterboxTransform {
+  const LetterboxTransform({
+    required this.frameWidth,
+    required this.frameHeight,
+    required this.inputWidth,
+    required this.inputHeight,
+    required this.scale,
+    required this.padLeft,
+    required this.padTop,
+    required this.resizedWidth,
+    required this.resizedHeight,
+  });
+
+  factory LetterboxTransform.fromFrame({
+    required int frameWidth,
+    required int frameHeight,
+    required int inputWidth,
+    required int inputHeight,
+  }) {
+    final scale = math.min(inputWidth / frameWidth, inputHeight / frameHeight);
+    final resizedWidth = (frameWidth * scale).round();
+    final resizedHeight = (frameHeight * scale).round();
+    return LetterboxTransform(
+      frameWidth: frameWidth,
+      frameHeight: frameHeight,
+      inputWidth: inputWidth,
+      inputHeight: inputHeight,
+      scale: scale,
+      padLeft: (inputWidth - resizedWidth) ~/ 2,
+      padTop: (inputHeight - resizedHeight) ~/ 2,
+      resizedWidth: resizedWidth,
+      resizedHeight: resizedHeight,
+    );
+  }
+
+  final int frameWidth;
+  final int frameHeight;
+  final int inputWidth;
+  final int inputHeight;
+  final double scale;
+  final int padLeft;
+  final int padTop;
+  final int resizedWidth;
+  final int resizedHeight;
+
+  Rect tensorPixelBoxToFramePixels(Rect box) => Rect.fromLTRB(
+    ((box.left - padLeft) / scale).clamp(0.0, frameWidth.toDouble()),
+    ((box.top - padTop) / scale).clamp(0.0, frameHeight.toDouble()),
+    ((box.right - padLeft) / scale).clamp(0.0, frameWidth.toDouble()),
+    ((box.bottom - padTop) / scale).clamp(0.0, frameHeight.toDouble()),
+  );
+
+  Rect framePixelBoxToNormalized(Rect box) => DetectionMath.normalizedBox(
+    left: box.left / frameWidth,
+    top: box.top / frameHeight,
+    right: box.right / frameWidth,
+    bottom: box.bottom / frameHeight,
+  );
+
+  Rect tensorPixelBoxToFrame(Rect box) =>
+      framePixelBoxToNormalized(tensorPixelBoxToFramePixels(box));
 }

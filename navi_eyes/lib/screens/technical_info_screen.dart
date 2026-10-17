@@ -1,0 +1,181 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../config/detection_config.dart';
+import '../models/place_search_location.dart';
+import '../services/analysis/analysis_coordinator.dart';
+import '../services/location/location_service.dart';
+import '../services/navigation/navigation_coordinator.dart';
+import '../theme/app_theme.dart';
+import '../widgets/navi_components.dart';
+
+/// Resumen de configuración para desarrollo y evidencia académica.
+/// Solo lee constantes existentes; no modifica modelos ni servicios.
+/// Las métricas en vivo están en la sección «Modo técnico / desarrollo» de
+/// Explorar entorno y de Navegación.
+class TechnicalInfoScreen extends StatelessWidget {
+  const TechnicalInfoScreen({super.key});
+
+  static const _routesProxy = String.fromEnvironment('NAVI_EYES_ROUTES_PROXY');
+  static const _searchProxy = String.fromEnvironment('NAVI_EYES_SEARCH_PROXY');
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Modo técnico')),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          Text(
+            'Información para desarrollo y evidencia académica. Las métricas '
+            'en vivo aparecen en «Modo técnico / desarrollo» dentro de '
+            'Explorar entorno y de Navegación.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
+          _Group(
+            title: 'Visión artificial',
+            icon: Icons.visibility_outlined,
+            rows: [
+              ('Detector', 'YOLO26n (LiteRT)'),
+              ('Modelo', DetectionConfig.modelAsset),
+              (
+                'Entrada',
+                '${DetectionConfig.inputSize}×${DetectionConfig.inputSize}',
+              ),
+              ('Umbral de confianza', '${DetectionConfig.confidenceThreshold}'),
+              ('Umbral IoU (NMS)', '${DetectionConfig.iouThreshold}'),
+              ('Detecciones máximas', '${DetectionConfig.maximumDetections}'),
+              (
+                'Intervalo mínimo',
+                '${DetectionConfig.minimumInferenceInterval.inMilliseconds} ms',
+              ),
+              (
+                'Profundidad',
+                'Depth Anything V2 Small · cada '
+                    '${defaultDepthInterval.inMilliseconds} ms',
+              ),
+              (
+                'Segmentación',
+                'SegFormer B0 ADE20K · cada '
+                    '${defaultSegmentationInterval.inMilliseconds} ms',
+              ),
+              ('Color', 'ColorAnalyzer sobre cada detección'),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _Group(
+            title: 'GPS y navegación',
+            icon: Icons.route_outlined,
+            rows: [
+              (
+                'Proxy de rutas',
+                _routesProxy.isEmpty ? 'NOT CONFIGURED' : 'Configurado',
+              ),
+              (
+                'Búsqueda de lugares',
+                _searchProxy.isNotEmpty
+                    ? 'Proxy propio configurado'
+                    : _routesProxy.isNotEmpty
+                    ? 'Derivada del proxy de rutas'
+                    : 'NOT CONFIGURED',
+              ),
+              (
+                'Vigencia contexto GPS de búsqueda',
+                '${searchContextMaximumAge.inMinutes} min',
+              ),
+              (
+                'Vigencia GPS para navegación',
+                '${defaultLocationMaximumAge.inSeconds} s',
+              ),
+              (
+                'Precisión máxima aceptada',
+                '${defaultMaximumNavigationAccuracy.toStringAsFixed(0)} m',
+              ),
+              (
+                'Umbral de desviación',
+                '${defaultRouteDeviationThreshold.toStringAsFixed(0)} m',
+              ),
+              (
+                'Intervalo mínimo de recálculo',
+                '${defaultRouteRecalculationInterval.inSeconds} s',
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _Group(
+            title: 'Compilación',
+            icon: Icons.build_outlined,
+            rows: [
+              (
+                'Modo',
+                kDebugMode
+                    ? 'debug'
+                    : kProfileMode
+                    ? 'profile'
+                    : 'release',
+              ),
+              (
+                'Overlay de desarrollo',
+                DetectionConfig.showDevelopmentOverlay ? 'activo' : 'inactivo',
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _Group extends StatelessWidget {
+  const _Group({required this.title, required this.icon, required this.rows});
+
+  final String title;
+  final IconData icon;
+  final List<(String, String)> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              IconTile(icon: icon, size: 36),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          DefaultTextStyle.merge(
+            style: Theme.of(context).textTheme.bodySmall,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (label, value) in rows) TechnicalRow(label, value),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

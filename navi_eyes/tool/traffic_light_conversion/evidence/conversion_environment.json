@@ -1,0 +1,29 @@
+{
+  "python": "3.10.11",
+  "platform": "Windows-10-10.0.26200-SP0",
+  "packages": {
+    "tensorflow": "2.19.0",
+    "tf-keras": "2.19.0",
+    "onnx": "1.17.0",
+    "onnxruntime": "1.20.1",
+    "onnx2tf": "1.28.8",
+    "onnx-graphsurgeon": "0.5.8",
+    "onnxsim": "0.4.36",
+    "sng4onnx": "1.0.4",
+    "psutil": "7.1.0",
+    "ai-edge-litert": "2.1.5",
+    "numpy": "2.1.3"
+  },
+  "artifacts": {
+    "onnx": {
+      "path": "tool/traffic_light_model_inspection/traffic_light_classifier_mobilenetv2_batch_1.onnx",
+      "bytes": 8926508,
+      "sha256": "455B71B3B20D3A96AA0E49F32714BA50421F668A2F9B9907C30B1346AC8A3703"
+    },
+    "tflite": {
+      "path": "tool/traffic_light_conversion/evidence/traffic_light_classifier_mobilenetv2_batch_1_fp32.tflite",
+      "bytes": 8907704,
+      "sha256": "6C6E1A50ECCF9C6529214ED5749529376B41134DADB4F0685F51BBC5731ACA62"
+    }
+  }
+}

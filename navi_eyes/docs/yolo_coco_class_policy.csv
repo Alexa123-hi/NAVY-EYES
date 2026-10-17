@@ -1,0 +1,81 @@
+class_id,coco_name,spanish_name,decision,category,justification
+0,person,Persona,KEEP,MOBILITY,Persona próxima relevante para movilidad
+1,bicycle,Bicicleta,KEEP,MOBILITY,Usuario vial u obstáculo móvil
+2,car,Automóvil,KEEP,MOBILITY,Vehículo relevante para movilidad
+3,motorcycle,Motocicleta,KEEP,MOBILITY,Vehículo relevante para movilidad
+4,airplane,Avión,IGNORE,IGNORE,Baja utilidad inmediata en los modos previstos
+5,bus,Autobús,KEEP,MOBILITY,Vehículo y referencia de transporte
+6,train,Tren,KEEP,MOBILITY,Vehículo y referencia de transporte
+7,truck,Camión,KEEP,MOBILITY,Vehículo de gran tamaño
+8,boat,Barco,PENDING,MOBILITY,Útil solo en contextos específicos
+9,traffic light,Semáforo,KEEP,MOBILITY,Infraestructura vial relevante
+10,fire hydrant,Hidrante,KEEP,MOBILITY,Obstáculo fijo y referencia urbana
+11,stop sign,Señal de pare,KEEP,MOBILITY,Infraestructura vial relevante
+12,parking meter,Parquímetro,KEEP,MOBILITY,Obstáculo fijo urbano
+13,bench,Banco,KEEP,MOBILITY,Mobiliario y posible obstáculo
+14,bird,Ave,PENDING,CONTEXTUAL,Utilidad contextual variable
+15,cat,Gato,KEEP,EVERYDAY_OBJECT,Animal doméstico reconocible
+16,dog,Perro,KEEP,MOBILITY,Animal próximo potencialmente relevante
+17,horse,Caballo,PENDING,CONTEXTUAL,Utilidad dependiente del entorno
+18,sheep,Oveja,PENDING,CONTEXTUAL,Utilidad dependiente del entorno
+19,cow,Vaca,PENDING,CONTEXTUAL,Utilidad dependiente del entorno
+20,elephant,Elefante,PENDING,CONTEXTUAL,Utilidad excepcional
+21,bear,Oso,PENDING,CONTEXTUAL,Utilidad excepcional
+22,zebra,Cebra,PENDING,CONTEXTUAL,Utilidad excepcional
+23,giraffe,Jirafa,PENDING,CONTEXTUAL,Utilidad excepcional
+24,backpack,Mochila,KEEP,EVERYDAY_OBJECT,Objeto personal frecuente
+25,umbrella,Paraguas,KEEP,EVERYDAY_OBJECT,Objeto personal frecuente
+26,handbag,Bolso,KEEP,EVERYDAY_OBJECT,Objeto personal frecuente
+27,tie,Corbata,IGNORE,IGNORE,Baja prioridad en los modos previstos
+28,suitcase,Maleta,KEEP,EVERYDAY_OBJECT,Objeto personal y posible obstáculo
+29,frisbee,Frisbee,IGNORE,IGNORE,Baja prioridad en los modos previstos
+30,skis,Esquís,PENDING,MOBILITY,Equipo relevante solo en contextos específicos
+31,snowboard,Tabla de snowboard,PENDING,MOBILITY,Equipo relevante solo en contextos específicos
+32,sports ball,Pelota deportiva,PENDING,CONTEXTUAL,Puede ser objeto próximo pero requiere evaluación
+33,kite,Cometa,IGNORE,IGNORE,Baja prioridad en los modos previstos
+34,baseball bat,Bate de béisbol,PENDING,POTENTIAL_HAZARD,Posible riesgo pero alta dependencia contextual
+35,baseball glove,Guante de béisbol,IGNORE,IGNORE,Baja prioridad en los modos previstos
+36,skateboard,Patineta,KEEP,MOBILITY,Elemento móvil o posible obstáculo
+37,surfboard,Tabla de surf,PENDING,CONTEXTUAL,Utilidad dependiente del entorno
+38,tennis racket,Raqueta de tenis,IGNORE,IGNORE,Baja prioridad en los modos previstos
+39,bottle,Botella,KEEP,EVERYDAY_OBJECT,Objeto cotidiano manipulable
+40,wine glass,Copa de vino,PENDING,EVERYDAY_OBJECT,Objeto frágil pendiente de priorización
+41,cup,Taza,KEEP,EVERYDAY_OBJECT,Objeto cotidiano manipulable
+42,fork,Tenedor,KEEP,EVERYDAY_OBJECT,Utensilio cotidiano
+43,knife,Cuchillo,KEEP,POTENTIAL_HAZARD,Semántica útil sin generar alarma automática
+44,spoon,Cuchara,KEEP,EVERYDAY_OBJECT,Utensilio cotidiano
+45,bowl,Tazón,KEEP,EVERYDAY_OBJECT,Objeto cotidiano de mesa
+46,banana,Banano,KEEP,CONTEXTUAL,Alimento útil para reconocimiento contextual
+47,apple,Manzana,KEEP,CONTEXTUAL,Alimento útil para reconocimiento contextual
+48,sandwich,Sándwich,KEEP,CONTEXTUAL,Alimento útil para reconocimiento contextual
+49,orange,Naranja,KEEP,CONTEXTUAL,Alimento útil para reconocimiento contextual
+50,broccoli,Brócoli,KEEP,CONTEXTUAL,Alimento útil para reconocimiento contextual
+51,carrot,Zanahoria,KEEP,CONTEXTUAL,Alimento útil para reconocimiento contextual
+52,hot dog,Perro caliente,KEEP,CONTEXTUAL,Alimento útil para reconocimiento contextual
+53,pizza,Pizza,KEEP,CONTEXTUAL,Alimento útil para reconocimiento contextual
+54,donut,Dona,KEEP,CONTEXTUAL,Alimento útil para reconocimiento contextual
+55,cake,Pastel,KEEP,CONTEXTUAL,Alimento útil para reconocimiento contextual
+56,chair,Silla,KEEP,MOBILITY,Mobiliario y obstáculo frecuente
+57,couch,Sofá,KEEP,MOBILITY,Mobiliario y obstáculo frecuente
+58,potted plant,Planta en maceta,KEEP,MOBILITY,Posible obstáculo interior
+59,bed,Cama,KEEP,EVERYDAY_OBJECT,Mobiliario cotidiano
+60,dining table,Mesa de comedor,KEEP,MOBILITY,Mobiliario y obstáculo frecuente
+61,toilet,Inodoro,KEEP,EVERYDAY_OBJECT,Referencia funcional interior
+62,tv,Televisor,KEEP,EVERYDAY_OBJECT,Objeto cotidiano identificable
+63,laptop,Computador portátil,KEEP,EVERYDAY_OBJECT,Objeto útil en consultas contextuales
+64,mouse,Ratón,KEEP,EVERYDAY_OBJECT,Periférico cotidiano
+65,remote,Control remoto,KEEP,EVERYDAY_OBJECT,Objeto cotidiano manipulable
+66,keyboard,Teclado,KEEP,EVERYDAY_OBJECT,Periférico cotidiano
+67,cell phone,Teléfono celular,KEEP,EVERYDAY_OBJECT,Objeto personal frecuente
+68,microwave,Microondas,KEEP,EVERYDAY_OBJECT,Electrodoméstico cotidiano
+69,oven,Horno,KEEP,EVERYDAY_OBJECT,Electrodoméstico cotidiano
+70,toaster,Tostadora,PENDING,EVERYDAY_OBJECT,Utilidad contextual pendiente de priorización
+71,sink,Fregadero,KEEP,EVERYDAY_OBJECT,Referencia funcional interior
+72,refrigerator,Refrigerador,KEEP,EVERYDAY_OBJECT,Electrodoméstico y referencia interior
+73,book,Libro,KEEP,EVERYDAY_OBJECT,Objeto útil en consultas contextuales
+74,clock,Reloj,KEEP,EVERYDAY_OBJECT,Objeto cotidiano identificable
+75,vase,Florero,KEEP,EVERYDAY_OBJECT,Objeto frágil y contextual
+76,scissors,Tijeras,KEEP,POTENTIAL_HAZARD,Semántica útil sin generar alarma automática
+77,teddy bear,Oso de peluche,PENDING,CONTEXTUAL,Utilidad contextual secundaria
+78,hair drier,Secador de cabello,PENDING,EVERYDAY_OBJECT,Utilidad contextual pendiente
+79,toothbrush,Cepillo de dientes,PENDING,EVERYDAY_OBJECT,Utilidad contextual pendiente

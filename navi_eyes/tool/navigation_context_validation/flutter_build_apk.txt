@@ -1,0 +1,46 @@
+Running Gradle task 'assembleDebug'...                          
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>if "Windows_NT" == "Windows_NT" setlocal
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>set DEFAULT_JVM_OPTS= 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>set DIRNAME=C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android\ 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>if "C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android\" == "" set DIRNAME=. 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>set APP_BASE_NAME=gradlew 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>set APP_HOME=C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android\ 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>if defined JAVA_HOME goto findJavaFromJavaHome 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>set JAVA_EXE=C:\Program Files\Android\Android Studio\jbr/bin/java.exe 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>if exist "C:\Program Files\Android\Android Studio\jbr/bin/java.exe" goto init 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>if not "Windows_NT" == "Windows_NT" goto win9xME_args 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>if "@eval[2+2]" == "4" goto 4NT_args 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>set CMD_LINE_ARGS= 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>set _SKIP=2 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>if "x-q" == "x" goto execute 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>set CMD_LINE_ARGS=-q -Ptarget-platform=android-arm,android-arm64,android-x64 -Ptarget=lib\main.dart -Pbase-application-name=android.app.Application -Pdart-defines=TkFWSV9FWUVTX1JPVVRFU19QUk9YWT1odHRwczovL25hdmktZXllcy1yb3V0ZXMtcHJveHkubmF2aS1leWVzLndvcmtlcnMuZGV2L3YxL3JvdXRlczpjb21wdXRl,RkxVVFRFUl9WRVJTSU9OPTMuNDEuNg==,RkxVVFRFUl9DSEFOTkVMPXN0YWJsZQ==,RkxVVFRFUl9HSVRfVVJMPWh0dHBzOi8vZ2l0aHViLmNvbS9mbHV0dGVyL2ZsdXR0ZXIuZ2l0,RkxVVFRFUl9GUkFNRVdPUktfUkVWSVNJT049ZGI1MGUyMDE2OA==,RkxVVFRFUl9FTkdJTkVfUkVWSVNJT049NDI1Y2ZiNTRkMA==,RkxVVFRFUl9EQVJUX1ZFUlNJT049My4xMS40 -Pdart-obfuscation=false -Ptrack-widget-creation=true -Ptree-shake-icons=false assembleDebug 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>goto execute 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>set CLASSPATH=C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android\\gradle\wrapper\gradle-wrapper.jar 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>"C:\Program Files\Android\Android Studio\jbr/bin/java.exe"    "-Dorg.gradle.appname=gradlew" -classpath "C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android\\gradle\wrapper\gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain -q -Ptarget-platform=android-arm,android-arm64,android-x64 -Ptarget=lib\main.dart -Pbase-application-name=android.app.Application -Pdart-defines=TkFWSV9FWUVTX1JPVVRFU19QUk9YWT1odHRwczovL25hdmktZXllcy1yb3V0ZXMtcHJveHkubmF2aS1leWVzLndvcmtlcnMuZGV2L3YxL3JvdXRlczpjb21wdXRl,RkxVVFRFUl9WRVJTSU9OPTMuNDEuNg==,RkxVVFRFUl9DSEFOTkVMPXN0YWJsZQ==,RkxVVFRFUl9HSVRfVVJMPWh0dHBzOi8vZ2l0aHViLmNvbS9mbHV0dGVyL2ZsdXR0ZXIuZ2l0,RkxVVFRFUl9GUkFNRVdPUktfUkVWSVNJT049ZGI1MGUyMDE2OA==,RkxVVFRFUl9FTkdJTkVfUkVWSVNJT049NDI1Y2ZiNTRkMA==,RkxVVFRFUl9EQVJUX1ZFUlNJT049My4xMS40 -Pdart-obfuscation=false -Ptrack-widget-creation=true -Ptree-shake-icons=false assembleDebug 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>if "0" == "0" goto mainEnd 
+
+C:\Users\velan\OneDrive\Documents\SEMESTRE 8\IA\PROYECTO_NAVI-EYES\navi_eyes\android>if "Windows_NT" == "Windows_NT" endlocal
+Running Gradle task 'assembleDebug'...                             37,2s
+√ Built build\app\outputs\flutter-apk\app-debug.apk
+

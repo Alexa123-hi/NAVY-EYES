@@ -1,0 +1,30 @@
+﻿[
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\navigation\\navigation_coordinator.dart",
+        "Hash":  "A08F6C84E02BC04526FF041762F470FBFCAD4BAD0393275466F6B898566579EE"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\navigation\\routing_service.dart",
+        "Hash":  "16F4E5BCF1C5F79011B091C36C0D9D5D897F9278DCB60912368FD67FE0E59BCB"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\services\\location\\location_service.dart",
+        "Hash":  "A7F7775229BC11358E0D82059C127B4A98AF4FB79DDED2E4AF02BB181F7EBC6C"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\screens\\navigation_map.dart",
+        "Hash":  "75ADBA737C9E4736B657D659FC49099EEA195B5F4D8492A0A0F324FFE24A087C"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\models\\navigation_route.dart",
+        "Hash":  "655E0C18A6992A2621E6F35D7D3101B0E38DA13A14EF701B585638E64A20AC80"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\lib\\models\\navigation_destination.dart",
+        "Hash":  "E85D4DB76B0D08B8891AB0370061DBD3C9DFC847BBC68059FE935586BD48130E"
+    },
+    {
+        "Path":  "C:\\Users\\velan\\OneDrive\\Documents\\SEMESTRE 8\\IA\\PROYECTO_NAVI-EYES\\navi_eyes\\server\\routes_proxy\\src\\index.js",
+        "Hash":  "7C73217DD00ABE2F0673346CB3404D459C3CE18162B0BB6E380892D1E3FB76A9"
+    }
+]

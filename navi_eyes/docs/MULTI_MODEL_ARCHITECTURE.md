@@ -3,14 +3,14 @@
 ## 1. Alcance y principios
 
 Este documento define contratos conceptuales para incorporar componentes de
-análisis sin modificar el pipeline actual de EfficientDet-Lite0. No integra
+análisis sin acoplarlos al detector general concreto. No integra
 modelos, GPS, OCR, voz ni vibración, y no prescribe todavía una tecnología para
 el detector especializado.
 
 Principios:
 
-- EfficientDet-Lite0 permanece como baseline y futuro adaptador del detector
-  general.
+- YOLO26n preentrenado es el detector general seleccionado. EfficientDet-Lite0
+  fue el baseline anterior y permanece recuperable en Git.
 - La UI consume resultados coordinados, no servicios de modelos concretos.
 - Todos los componentes comparten el mismo identificador y tiempo de captura
   para poder fusionar resultados coherentes.
@@ -655,8 +655,8 @@ mediciones cortas, capacidades disponibles y señales de presión del sistema.
    objetivo y prioridad como etapa separada.
 6. Deben definirse ventanas temporales y sincronización entre visión, semáforo y
    navegación.
-7. El preprocesamiento compartido debe diseñarse sin alterar la geometría ya
-   validada de EfficientDet.
+7. El preprocesamiento compartido debe diseñarse sin alterar la geometría
+   letterbox ni el contrato NCHW ya validados para YOLO26n.
 8. Los perfiles requieren pruebas en Android de gama baja, media y alta;
    ningún valor de la tabla constituye rendimiento comprobado.
 9. Deben establecerse consentimiento, privacidad, retención y anonimato antes
@@ -667,6 +667,6 @@ mediciones cortas, capacidades disponibles y señales de presión del sistema.
 ## 11. Siguiente paso recomendado
 
 Revisar y aprobar las definiciones semánticas, taxonomías, máscaras, objetivo y
-offsets de este documento. Solo después conviene convertir los contratos en
-tipos Dart y adaptar EfficientDet detrás de ellos, preservando primero su
-comportamiento con pruebas de caracterización.
+offsets de este documento. La futura implementación de los contratos debe
+envolver YOLO26n como un componente preentrenado sin cambiar arbitrariamente el
+vector v1.
