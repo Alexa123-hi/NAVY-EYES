@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../config/google_maps_config.dart';
 import '../../models/navigation_destination.dart';
 import '../../models/navigation_route.dart';
+import 'google_maps_services.dart';
 import 'navigation_math.dart';
 
 abstract interface class RoutingService {
@@ -13,9 +15,11 @@ abstract interface class RoutingService {
   });
 }
 
+/// Google Routes si hay clave en `secrets.json`; si no, el proxy propio.
 RoutingService createDefaultRoutingService({
   String proxyEndpoint = const String.fromEnvironment('NAVI_EYES_ROUTES_PROXY'),
 }) {
+  if (GoogleMapsConfig.routesConfigured) return GoogleRoutesService();
   if (proxyEndpoint.isEmpty) return ProxyRoutingService();
   final endpoint = Uri.tryParse(proxyEndpoint);
   if (endpoint == null ||

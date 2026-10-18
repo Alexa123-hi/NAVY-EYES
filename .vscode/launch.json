@@ -1,0 +1,22 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "NAVI-EYES",
+      "type": "dart",
+      "request": "launch",
+      "cwd": "navi_eyes",
+      "program": "lib/main.dart",
+      "toolArgs": ["--dart-define-from-file=secrets.json"]
+    },
+    {
+      "name": "NAVI-EYES (profile)",
+      "type": "dart",
+      "request": "launch",
+      "cwd": "navi_eyes",
+      "program": "lib/main.dart",
+      "flutterMode": "profile",
+      "toolArgs": ["--dart-define-from-file=secrets.json"]
+    }
+  ]
+}

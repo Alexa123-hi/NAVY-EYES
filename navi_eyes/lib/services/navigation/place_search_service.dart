@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../config/google_maps_config.dart';
 import '../../models/place_search_result.dart';
 import '../../models/place_search_location.dart';
 export '../../models/place_search_location.dart';
+import 'google_maps_services.dart';
 import 'routing_service.dart';
 
 abstract interface class PlaceSearchService {
@@ -13,6 +15,12 @@ abstract interface class PlaceSearchService {
     PlaceSearchLocation? location,
   });
 }
+
+/// Google Places/Geocoding si hay clave en `secrets.json`; si no, el proxy.
+PlaceSearchService createDefaultPlaceSearchService() =>
+    GoogleMapsConfig.searchConfigured
+    ? GooglePlaceSearchService()
+    : ProxyPlaceSearchService.fromEnvironment();
 
 class PlaceSearchException implements Exception {
   const PlaceSearchException(this.message);

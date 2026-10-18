@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../config/google_maps_config.dart';
 import '../config/detection_config.dart';
 import '../models/place_search_location.dart';
 import '../services/analysis/analysis_coordinator.dart';
@@ -79,12 +80,32 @@ class TechnicalInfoScreen extends StatelessWidget {
             icon: Icons.route_outlined,
             rows: [
               (
-                'Proxy de rutas',
-                _routesProxy.isEmpty ? 'NOT CONFIGURED' : 'Configurado',
+                'Claves de Google (secrets.json)',
+                [
+                  if (GoogleMapsConfig.isConfigured) 'Mapa',
+                  if (GoogleMapsConfig.searchConfigured) 'Búsqueda',
+                  if (GoogleMapsConfig.routesConfigured) 'Rutas',
+                ].join(' · ').ifEmpty('NOT CONFIGURED'),
+              ),
+              (
+                'Mapa',
+                GoogleMapsConfig.isConfigured
+                    ? 'Google Maps (Maps SDK for Android)'
+                    : 'No disponible',
+              ),
+              (
+                'Rutas peatonales',
+                GoogleMapsConfig.routesConfigured
+                    ? 'Google Routes API'
+                    : _routesProxy.isEmpty
+                    ? 'NOT CONFIGURED'
+                    : 'Proxy configurado',
               ),
               (
                 'Búsqueda de lugares',
-                _searchProxy.isNotEmpty
+                GoogleMapsConfig.searchConfigured
+                    ? 'Google Places (New) · Geocoding de respaldo'
+                    : _searchProxy.isNotEmpty
                     ? 'Proxy propio configurado'
                     : _routesProxy.isNotEmpty
                     ? 'Derivada del proxy de rutas'
@@ -186,4 +207,8 @@ class _Group extends StatelessWidget {
       ),
     );
   }
+}
+
+extension on String {
+  String ifEmpty(String fallback) => isEmpty ? fallback : this;
 }

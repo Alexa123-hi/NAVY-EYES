@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide NavigationDestination;
+import 'package:geolocator/geolocator.dart';
 
 import '../models/navigation_destination.dart';
 import '../models/navigation_observation.dart';
@@ -26,6 +27,7 @@ class NavigationScreen extends StatefulWidget {
     this.locationActivator,
     this.now,
     this.fusionTrace,
+    this.autoLocate = true,
   });
 
   final NavigationCoordinator? coordinator;
@@ -35,6 +37,10 @@ class NavigationScreen extends StatefulWidget {
   final DateTime Function()? now;
   final FusionTraceCollector? fusionTrace;
   final Widget Function(NavigationCoordinator)? mapBuilder;
+
+  /// Al abrir, intenta obtener la ubicación si ya hay permiso, para que la
+  /// búsqueda priorice lugares cercanos sin tocar «Activar ubicación».
+  final bool autoLocate;
 
   @override
   State<NavigationScreen> createState() => _NavigationScreenState();
@@ -76,11 +82,28 @@ class _NavigationScreenState extends State<NavigationScreen>
     _ownsCoordinator = widget.coordinator == null;
     _coordinator = widget.coordinator ?? NavigationCoordinator();
     _detachFusionTrace = widget.fusionTrace?.attachNavigation(_coordinator);
-    _searchService =
-        widget.searchService ?? ProxyPlaceSearchService.fromEnvironment();
+    _searchService = widget.searchService ?? createDefaultPlaceSearchService();
     _map =
         widget.mapBuilder?.call(_coordinator) ??
         NavigationMap(coordinator: _coordinator);
+    if (widget.autoLocate) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoLocate());
+    }
+  }
+
+  /// Solo si el permiso ya está concedido y el GPS encendido: no muestra
+  /// diálogos al entrar; si falta algo, sigue disponible «Activar ubicación».
+  Future<void> _autoLocate() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      final granted =
+          permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always;
+      if (!granted || !await Geolocator.isLocationServiceEnabled()) return;
+    } on Object {
+      return;
+    }
+    if (mounted) await _activateLocation(allowServiceDialog: false);
   }
 
   @override

@@ -2,7 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart' hide NavigationDestination;
-import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter/services.dart' show PlatformViewCreatedCallback;
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart'
+    show
+        GoogleMapsFlutterPlatform,
+        MapConfiguration,
+        MapObjects,
+        MapWidgetConfiguration;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navi_eyes/models/navigation_destination.dart';
 import 'package:navi_eyes/models/place_search_result.dart';
@@ -31,6 +38,7 @@ Map<String, Object> routePayload(Object? polyline) => {
 };
 
 void main() {
+  setUpAll(() => GoogleMapsFlutterPlatform.instance = _FakeMaps());
   for (final geometry in [null, '', 'bad', 17, '_gjaR???']) {
     test(
       'ruta conserva instrucciones y métricas con geometría inválida $geometry',
@@ -187,7 +195,7 @@ void main() {
     });
   }
   testWidgets(
-    'mapa conserva exactamente ORS y actualiza marcador desde el único stream GPS',
+    'Google Maps dibuja la ruta y el destino y sigue el único stream GPS',
     (tester) async {
       final platform = _Location();
       final transport = _Transport(encoded);
@@ -200,110 +208,39 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: SingleChildScrollView(
-              child: NavigationMap(
-                coordinator: coordinator,
-                tileProvider: _Tiles(),
-              ),
+              child: NavigationMap(coordinator: coordinator, mapsEnabled: true),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      final polyline = tester
-          .widget<PolylineLayer>(find.byType(PolylineLayer))
-          .polylines
-          .single;
-      final routeLayer = tester.widget<PolylineLayer>(
-        find.byType(PolylineLayer),
+      GoogleMap map() => tester.widget<GoogleMap>(find.byType(GoogleMap));
+
+      final route = map().polylines.firstWhere(
+        (p) => p.polylineId == const PolylineId('route'),
       );
-      expect(routeLayer.simplificationTolerance, 0);
-      final controller = tester
-          .widget<FlutterMap>(find.byType(FlutterMap))
-          .mapController!;
-      for (final point in polyline.points) {
-        expect(controller.camera.visibleBounds.contains(point), isTrue);
-      }
-      // Manual pan changes the viewport; a subsequent GPS fix must not undo it.
-      await tester.drag(find.byType(FlutterMap), const Offset(100, 60));
-      await tester.pumpAndSettle();
-      final manualCenter = controller.camera.center;
-      expect(polyline.points.map((p) => [p.latitude, p.longitude]).toList(), [
+      expect(route.points.map((p) => [p.latitude, p.longitude]).toList(), [
         [38.5, -120.2],
         [40.7, -120.95],
         [43.252, -126.453],
       ]);
-      final tiles = tester.widget<TileLayer>(find.byType(TileLayer));
-      expect(
-        tiles.tileProvider.headers['User-Agent'],
-        contains('com.navieyes.navi_eyes'),
-      );
+      // Borde de contraste debajo de la línea azul.
+      expect(map().polylines, hasLength(2));
+      final destination = map().markers.single;
+      expect(destination.position, const LatLng(43.252, -126.453));
+      expect(destination.infoWindow.title, 'Universidad');
+      expect(map().myLocationEnabled, isTrue);
+      expect(map().myLocationButtonEnabled, isFalse);
+
       await coordinator.startNavigation();
       await tester.pump();
       platform.positions.add(platform.raw(38.50001, -120.20001));
       await tester.pumpAndSettle();
-      final markers = tester
-          .widget<MarkerLayer>(find.byType(MarkerLayer))
-          .markers;
-      expect(markers.first.point.latitude, 38.50001);
-      expect(markers.last.point.latitude, 43.252);
+      expect(map().myLocationEnabled, isTrue);
       expect(transport.calls, 1);
       expect(platform.streamCalls, 1);
-      expect(controller.camera.center, manualCenter);
-      expect(
-        identical(
-          routeLayer,
-          tester.widget<PolylineLayer>(find.byType(PolylineLayer)),
-        ),
-        isTrue,
-      );
-      await tester.tap(find.byTooltip('Centrar en mi ubicación'));
-      await tester.pumpAndSettle();
-      expect(controller.camera.center.latitude, 38.50001);
-      expect(controller.camera.center.longitude, -120.20001);
-      expect(controller.camera.zoom, 16);
-      expect(
-        identical(tiles, tester.widget<TileLayer>(find.byType(TileLayer))),
-        isTrue,
-      );
-      expect(
-        identical(
-          polyline.points,
-          tester
-              .widget<PolylineLayer>(find.byType(PolylineLayer))
-              .polylines
-              .single
-              .points,
-        ),
-        isTrue,
-      );
-      final failedTile = TileImage(
-        vsync: tester,
-        coordinates: const TileCoordinates(0, 0, 0),
-        imageProvider: _Tiles().getImage(const TileCoordinates(0, 0, 0), tiles),
-        onLoadComplete: (_) {},
-        onLoadError: (_, _, _) {},
-        tileDisplay: const TileDisplay.instantaneous(),
-        errorImage: null,
-        cancelLoading: Completer<void>(),
-      );
-      tiles.errorTileCallback!(
-        failedTile,
-        Exception('network unavailable'),
-        null,
-      );
-      await tester.pump();
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining('No se pudo cargar parte del mapa'),
-        findsOneWidget,
-      );
-      expect(coordinator.route!.geometry, hasLength(3));
-      expect(
-        coordinator.observation.nextManeuver,
-        'Continúa por la vía peatonal',
-      );
-      expect(transport.calls, 1);
-      failedTile.dispose();
+      expect(find.byTooltip('Centrar en mi ubicación'), findsOneWidget);
+      expect(find.byTooltip('Mostrar ruta y ubicación'), findsOneWidget);
       await tester.runAsync(coordinator.stopNavigation);
       await tester.pumpWidget(const SizedBox());
     },
@@ -321,22 +258,47 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: NavigationMap(
-              coordinator: coordinator,
-              tileProvider: _Tiles(),
-            ),
+            child: NavigationMap(coordinator: coordinator, mapsEnabled: true),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(PolylineLayer), findsNothing);
+    expect(tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines, isEmpty);
     expect(
       find.text('La ruta no tiene geometría válida para dibujar.'),
       findsOneWidget,
     );
     expect(coordinator.route!.distanceMeters, 1000);
     await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('sin clave de Google el mapa explica que no está disponible', (
+    tester,
+  ) async {
+    final platform = _Location();
+    final coordinator = _coordinator(platform, _Transport(encoded));
+    addTearDown(coordinator.dispose);
+    addTearDown(platform.close);
+    coordinator.setDestination(_destination());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NavigationMap(coordinator: coordinator, mapsEnabled: false),
+        ),
+      ),
+    );
+    expect(find.byType(GoogleMap), findsNothing);
+    expect(find.textContaining('falta configurar la clave'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+  test('los límites del mapa contienen todos los puntos', () {
+    final bounds = boundsFor(const [
+      LatLng(4.15, -73.63),
+      LatLng(4.10, -73.60),
+      LatLng(4.20, -73.70),
+    ]);
+    expect(bounds.southwest, const LatLng(4.10, -73.70));
+    expect(bounds.northeast, const LatLng(4.20, -73.60));
   });
 }
 
@@ -432,13 +394,14 @@ class _Location implements LocationPlatform {
   Future<void> close() => positions.close();
 }
 
-class _Tiles extends TileProvider {
-  final _image = MemoryImage(
-    base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-    ),
-  );
+/// Plataforma de mapas falsa: los tests no pueden crear la vista nativa.
+class _FakeMaps extends GoogleMapsFlutterPlatform {
   @override
-  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
-      _image;
+  Widget buildViewWithConfiguration(
+    int creationId,
+    PlatformViewCreatedCallback onPlatformViewCreated, {
+    required MapWidgetConfiguration widgetConfiguration,
+    MapObjects mapObjects = const MapObjects(),
+    MapConfiguration mapConfiguration = const MapConfiguration(),
+  }) => const SizedBox.expand();
 }

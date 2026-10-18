@@ -1,3 +1,17 @@
+import groovy.json.JsonSlurper
+
+// Clave de Google Maps desde navi_eyes/secrets.json (ignorado por Git). El
+// mismo archivo se pasa a Dart con --dart-define-from-file=secrets.json.
+val googleMapsApiKey: String = run {
+    val secrets = rootProject.file("../secrets.json")
+    if (!secrets.exists()) return@run ""
+    @Suppress("UNCHECKED_CAST")
+    val values = JsonSlurper().parse(secrets) as Map<String, Any?>
+    (values["GOOGLE_MAPS_API_KEY"] as? String)
+        ?.takeUnless { it.startsWith("PEGA_AQUI") }
+        .orEmpty()
+}
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -28,6 +42,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["googleMapsApiKey"] = googleMapsApiKey
     }
 
     buildTypes {
