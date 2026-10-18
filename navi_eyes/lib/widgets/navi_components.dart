@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'motion.dart';
 
 /// Tono semántico de un estado. Cada tono tiene icono propio para no depender
 /// únicamente del color.
@@ -102,7 +103,10 @@ class IconTile extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           color: background ?? scheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(size * 0.3),
+          borderRadius: BorderRadius.circular(size * 0.32),
+          border: Border.all(
+            color: (foreground ?? scheme.primary).withValues(alpha: 0.14),
+          ),
         ),
         child: Icon(
           icon,
@@ -133,13 +137,21 @@ class StatusLine extends StatelessWidget {
     return Row(
       children: [
         ExcludeSemantics(
-          child: tone == StatusTone.loading
-              ? SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                )
-              : Icon(tone.icon, color: color, size: 20),
+          child: AnimatedSwitcher(
+            duration: Motion.enabled(context) ? Motion.medium : Duration.zero,
+            transitionBuilder: (child, animation) => ScaleTransition(
+              scale: animation,
+              child: FadeTransition(opacity: animation, child: child),
+            ),
+            child: tone == StatusTone.loading
+                ? const SizedBox(
+                    key: ValueKey('loading'),
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  )
+                : Icon(tone.icon, key: ValueKey(tone), color: color, size: 20),
+          ),
         ),
         const SizedBox(width: 8),
         Expanded(
@@ -179,24 +191,70 @@ class PrimaryActionButton extends StatelessWidget {
   final Color? foregroundColor;
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(minHeight: AppTheme.minActionHeight),
-    child: FilledButton.icon(
-      onPressed: busy ? null : onPressed,
-      style: FilledButton.styleFrom(
-        backgroundColor: backgroundColor,
-        foregroundColor: foregroundColor,
+  Widget build(BuildContext context) {
+    final base = backgroundColor ?? Theme.of(context).colorScheme.primary;
+    final enabled = !busy && onPressed != null;
+    final radius = BorderRadius.circular(AppTheme.radiusMedium);
+    return PressableScale(
+      child: AnimatedContainer(
+        duration: Motion.medium,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: [
+            if (enabled)
+              BoxShadow(
+                color: base.withValues(alpha: 0.32),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+          ],
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppTheme.minActionHeight,
+          ),
+          child: FilledButton.icon(
+            onPressed: busy ? null : onPressed,
+            style: FilledButton.styleFrom(
+              backgroundColor: base,
+              foregroundColor: foregroundColor,
+              // Degradado sutil sobre el color base; desactivado se mantiene
+              // el aspecto plano de Material para que se note el estado.
+              backgroundBuilder: (context, states, child) =>
+                  states.contains(WidgetState.disabled)
+                  ? child!
+                  : DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: radius,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color.lerp(base, Colors.white, 0.08)!,
+                            Color.lerp(base, Colors.black, 0.22)!,
+                          ],
+                        ),
+                      ),
+                      child: child,
+                    ),
+            ),
+            icon: AnimatedSwitcher(
+              duration: Motion.enabled(context) ? Motion.fast : Duration.zero,
+              child: busy
+                  ? const SizedBox(
+                      key: ValueKey('busy'),
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    )
+                  : Icon(icon, key: ValueKey(icon), size: 22),
+            ),
+            label: Text(label, textAlign: TextAlign.center),
+          ),
+        ),
       ),
-      icon: busy
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2.5),
-            )
-          : Icon(icon, size: 22),
-      label: Text(label, textAlign: TextAlign.center),
-    ),
-  );
+    );
+  }
 }
 
 /// Acción secundaria/fallback con aspecto discreto pero objetivo táctil amplio.
@@ -249,11 +307,23 @@ class StateMessageCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final onContainer = tone.onContainer(context);
+    return Entrance(offset: 12, child: _card(context, textTheme, onContainer));
+  }
+
+  Widget _card(BuildContext context, TextTheme textTheme, Color onContainer) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: tone.container(context),
         borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+        border: Border.all(color: onContainer.withValues(alpha: 0.12)),
+        boxShadow: [
+          BoxShadow(
+            color: tone.foreground(context).withValues(alpha: 0.10),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -265,10 +335,18 @@ class StateMessageCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   ExcludeSemantics(
-                    child: Icon(
-                      icon ?? tone.icon,
-                      color: onContainer,
-                      size: 24,
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: onContainer.withValues(alpha: 0.10),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        icon ?? tone.icon,
+                        color: onContainer,
+                        size: 22,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),

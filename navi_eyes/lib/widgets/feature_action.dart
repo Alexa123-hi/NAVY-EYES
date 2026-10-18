@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
-import 'navi_components.dart';
+import 'motion.dart';
 
 enum FeatureActionStyle { tonal, emphasized }
 
-/// Acción principal de Inicio: tarjeta grande, toda la superficie es táctil y
-/// TalkBack la anuncia como un único botón con su descripción.
+/// Acción principal de Inicio: tarjeta grande con degradado, toda la
+/// superficie es táctil y TalkBack la anuncia como un único botón con su
+/// descripción.
 class FeatureAction extends StatelessWidget {
   const FeatureAction({
     required this.label,
@@ -25,32 +26,12 @@ class FeatureAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final navi = NaviColors.of(context);
-    final emphasized = style == FeatureActionStyle.emphasized;
-    final foreground = emphasized ? navi.onNavigate : scheme.onPrimaryContainer;
-    final radius = BorderRadius.circular(AppTheme.radiusLarge);
-    final decoration = emphasized
-        ? BoxDecoration(
-            borderRadius: radius,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: navi.navigateGradient,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: scheme.shadow.withValues(alpha: 0.16),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          )
-        : BoxDecoration(
-            borderRadius: radius,
-            color: scheme.primaryContainer,
-            border: Border.all(color: scheme.primary.withValues(alpha: 0.28)),
-          );
+    final colors = style == FeatureActionStyle.emphasized
+        ? navi.navigateGradient
+        : navi.exploreGradient;
+    const foreground = Colors.white;
+    final radius = BorderRadius.circular(AppTheme.radiusXLarge);
     final textTheme = Theme.of(context).textTheme;
     return Semantics(
       button: true,
@@ -58,65 +39,139 @@ class FeatureAction extends StatelessWidget {
       hint: description,
       excludeSemantics: true,
       onTap: onPressed,
-      child: DecoratedBox(
-        decoration: decoration,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
+      child: PressableScale(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
             borderRadius: radius,
-            onTap: onPressed,
-            child: ConstrainedBox(
-              // ~96 dp con fuente normal; crece con el texto del sistema.
-              constraints: const BoxConstraints(minHeight: 92),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                child: Row(
-                  children: [
-                    IconTile(
-                      icon: icon,
-                      size: 48,
-                      background: emphasized
-                          ? navi.navigateIconBackground
-                          : scheme.surfaceContainerLowest,
-                      foreground: emphasized ? navi.onNavigate : scheme.primary,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: colors,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: colors.first.withValues(alpha: 0.38),
+                blurRadius: 24,
+                offset: const Offset(0, 12),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: radius,
+            child: Stack(
+              children: [
+                // Ícono gigante de marca de agua: da profundidad sin texto.
+                Positioned(
+                  right: -18,
+                  bottom: -26,
+                  child: ExcludeSemantics(
+                    child: Icon(
+                      icon,
+                      size: 128,
+                      color: foreground.withValues(alpha: 0.08),
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            label,
-                            style: textTheme.titleMedium?.copyWith(
-                              color: foreground,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            description,
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: foreground.withValues(alpha: 0.86),
-                            ),
-                          ),
-                        ],
+                  ),
+                ),
+                // Brillo diagonal superior.
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.center,
+                          colors: [
+                            foreground.withValues(alpha: 0.14),
+                            foreground.withValues(alpha: 0),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: foreground,
-                      size: 24,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    onTap: onPressed,
+                    splashColor: foreground.withValues(alpha: 0.12),
+                    highlightColor: foreground.withValues(alpha: 0.06),
+                    child: ConstrainedBox(
+                      // ~100 dp con fuente normal; crece con el texto del
+                      // sistema.
+                      constraints: const BoxConstraints(minHeight: 100),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                        child: Row(
+                          children: [
+                            _GlassIcon(icon: icon),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    label,
+                                    style: textTheme.titleMedium?.copyWith(
+                                      color: foreground,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    description,
+                                    style: textTheme.bodyMedium?.copyWith(
+                                      color: foreground.withValues(alpha: 0.9),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            ExcludeSemantics(
+                              child: Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: foreground.withValues(alpha: 0.16),
+                                ),
+                                child: const Icon(
+                                  Icons.arrow_forward_rounded,
+                                  color: foreground,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
   }
+}
+
+class _GlassIcon extends StatelessWidget {
+  const _GlassIcon({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        color: Colors.white.withValues(alpha: 0.16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+      ),
+      child: Icon(icon, color: Colors.white, size: 24),
+    ),
+  );
 }

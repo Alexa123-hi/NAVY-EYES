@@ -5,6 +5,7 @@ import 'package:navi_eyes/app/theme_controller.dart';
 import 'package:navi_eyes/screens/camera_preview_screen.dart';
 import 'package:navi_eyes/screens/home_screen.dart';
 import 'package:navi_eyes/screens/location_status_screen.dart';
+import 'package:navi_eyes/screens/splash_screen.dart';
 import 'package:navi_eyes/screens/technical_info_screen.dart';
 import 'package:navi_eyes/services/location/location_service_activator.dart';
 import 'package:navi_eyes/services/system/system_status_service.dart';
@@ -12,7 +13,7 @@ import 'package:navi_eyes/theme/app_theme.dart';
 
 void main() {
   testWidgets('muestra la pantalla principal accesible', (tester) async {
-    await tester.pumpWidget(const NaviEyesApp());
+    await tester.pumpWidget(const NaviEyesApp(showSplash: false));
     await tester.pumpAndSettle();
 
     expect(find.text('NAVI-EYES'), findsOneWidget);
@@ -31,8 +32,38 @@ void main() {
     expect(find.byTooltip('Activar modo oscuro'), findsOneWidget);
   });
 
-  testWidgets('abre la vista de cámara desde explorar entorno', (tester) async {
+  testWidgets('la bienvenida animada da paso a Inicio', (tester) async {
     await tester.pumpWidget(const NaviEyesApp());
+    expect(find.byType(SplashScreen), findsOneWidget);
+    expect(find.byType(HomeScreen), findsNothing);
+
+    // La animación arranca al rasterizar el primer cuadro (en tests, por el
+    // plazo de respaldo).
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SplashScreen), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byType(SplashScreen), findsNothing);
+    expect(find.text('Muévete con mayor confianza'), findsOneWidget);
+  });
+
+  testWidgets('la bienvenida se salta con un toque', (tester) async {
+    await tester.pumpWidget(const NaviEyesApp());
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.bySemanticsLabel(RegExp('NAVI-EYES. Cargando')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byType(SplashScreen));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(SplashScreen), findsNothing);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('abre la vista de cámara desde explorar entorno', (tester) async {
+    await tester.pumpWidget(const NaviEyesApp(showSplash: false));
 
     await tester.tap(find.text('Explorar entorno'));
     await tester.pump();
@@ -51,7 +82,7 @@ void main() {
 
   testWidgets('el tema claro/oscuro cambia desde la interfaz', (tester) async {
     await tester.pumpWidget(
-      const NaviEyesApp(initialThemeMode: ThemeMode.light),
+      const NaviEyesApp(initialThemeMode: ThemeMode.light, showSplash: false),
     );
     await tester.pumpAndSettle();
     BuildContext context() => tester.element(find.byType(HomeScreen));
@@ -99,6 +130,43 @@ void main() {
     expect(find.byType(LocationStatusScreen), findsOneWidget);
     expect(find.text('Activar ubicación'), findsOneWidget);
     expect(find.text('Ahora no'), findsOneWidget);
+  });
+
+  testWidgets('Inicio pide la ubicación una sola vez si falta el permiso', (
+    tester,
+  ) async {
+    final service = _Status(
+      const SystemStatus(
+        cameraAvailable: true,
+        location: LocationPanelState.permissionDenied,
+      ),
+    );
+    final activator = _Activator();
+    await tester.pumpWidget(_home(service, activator: activator));
+    await tester.pumpAndSettle();
+    expect(activator.calls, 1);
+
+    // Al volver de otra app no se insiste en la misma sesión.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(activator.calls, 1);
+  });
+
+  testWidgets('Inicio no pide la ubicación si ya está lista', (tester) async {
+    final activator = _Activator();
+    await tester.pumpWidget(
+      _home(
+        _Status(
+          const SystemStatus(
+            cameraAvailable: true,
+            location: LocationPanelState.ready,
+          ),
+        ),
+        activator: activator,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(activator.calls, 0);
   });
 
   testWidgets('modo técnico conserva la información de desarrollo', (
@@ -225,13 +293,20 @@ void main() {
   });
 }
 
-Widget _home(SystemStatusService service, {bool dark = false}) => MaterialApp(
+Widget _home(
+  SystemStatusService service, {
+  bool dark = false,
+  LocationServiceActivator? activator,
+}) => MaterialApp(
   theme: AppTheme.light,
   darkTheme: AppTheme.dark,
   themeMode: dark ? ThemeMode.dark : ThemeMode.light,
   builder: (context, child) =>
       ThemeControllerScope(controller: ThemeController(), child: child!),
-  home: HomeScreen(statusService: service),
+  home: HomeScreen(
+    statusService: service,
+    locationActivator: activator ?? _Activator(),
+  ),
 );
 
 class _Status implements SystemStatusService {

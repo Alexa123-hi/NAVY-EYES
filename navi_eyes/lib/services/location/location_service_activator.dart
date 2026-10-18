@@ -35,11 +35,9 @@ class GeolocatorLocationServiceActivator implements LocationServiceActivator {
 
   @override
   Future<LocationServiceActivation> requestActivation() async {
-    if (await Geolocator.isLocationServiceEnabled()) {
-      return LocationServiceActivation.enabled;
-    }
-    // Android no muestra el diálogo de resolución sin permiso de ubicación,
-    // así que primero se usa el diálogo oficial de permisos.
+    // El permiso se pide primero aunque el servicio ya esté encendido: sin él
+    // la app no puede leer la posición. Además, Android no muestra el diálogo
+    // de resolución sin permiso de ubicación.
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.unableToDetermine) {
@@ -51,6 +49,9 @@ class GeolocatorLocationServiceActivator implements LocationServiceActivator {
     if (permission != LocationPermission.whileInUse &&
         permission != LocationPermission.always) {
       return LocationServiceActivation.permissionDenied;
+    }
+    if (await Geolocator.isLocationServiceEnabled()) {
+      return LocationServiceActivation.enabled;
     }
     try {
       await Geolocator.getCurrentPosition(

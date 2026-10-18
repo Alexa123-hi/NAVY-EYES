@@ -76,6 +76,39 @@ void main() {
     },
   );
 
+  test(
+    'suspend durante la inicialización y resume terminan con la cámara lista',
+    () async {
+      // Reproduce el primer uso: el diálogo de permiso suspende la app
+      // mientras `initialize` está pendiente.
+      final firstGate = Completer<void>();
+      final sessions = <_FakeSession>[];
+      final factory = _FakeFactory(() async {
+        final session = _FakeSession(
+          initializeGate: sessions.isEmpty ? firstGate : null,
+        );
+        sessions.add(session);
+        return session;
+      });
+      final service = CameraService(sessionFactory: factory);
+
+      final starting = service.initialize();
+      await Future<void>.delayed(Duration.zero);
+      expect(service.status, CameraServiceStatus.initializing);
+      unawaited(service.suspend());
+      final resumed = service.resume();
+      firstGate.complete();
+      await Future.wait([starting, resumed]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(service.status, CameraServiceStatus.ready);
+      expect(service.isReady, isTrue);
+      expect(sessions.first.disposeCount, 1);
+      expect(sessions.last.startCount, 1);
+      await service.close();
+    },
+  );
+
   test('stopping y disposed dejan de aceptar frames inmediatamente', () async {
     final stopGate = Completer<void>();
     final session = _FakeSession(stopGate: stopGate);

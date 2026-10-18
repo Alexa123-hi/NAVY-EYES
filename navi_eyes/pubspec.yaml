@@ -75,6 +75,7 @@ flutter:
     - assets/models/depth_anything_v2_small_wi8_afp32.tflite
     - assets/models/segformer_b0_ade20k_float.tflite
     - assets/icon/navi_eyes_icon.png
+    - assets/icon/navi_eyes_logo_base.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

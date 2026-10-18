@@ -14,7 +14,7 @@ void main() {
   testWidgets('se abre desde la acción de navegación de inicio', (
     tester,
   ) async {
-    await tester.pumpWidget(const NaviEyesApp());
+    await tester.pumpWidget(const NaviEyesApp(showSplash: false));
 
     await tester.tap(find.text('Navegar a un destino'));
     await tester.pumpAndSettle();

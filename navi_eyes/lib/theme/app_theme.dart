@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/motion.dart';
+
 /// Tokens visuales que Material 3 no cubre (tarjeta de navegación, estados,
 /// colores del mapa y del overlay de detección). Las pantallas los leen con
 /// `NaviColors.of(context)` en lugar de definir colores propios.
 @immutable
 class NaviColors extends ThemeExtension<NaviColors> {
   const NaviColors({
+    required this.exploreGradient,
     required this.navigateGradient,
+    required this.auroraA,
+    required this.auroraB,
     required this.onNavigate,
     required this.navigateIconBackground,
     required this.success,
@@ -24,7 +29,14 @@ class NaviColors extends ThemeExtension<NaviColors> {
     required this.onCameraScrim,
   });
 
+  /// Degradados de las tarjetas principales de Inicio. El texto blanco
+  /// mantiene contraste ≥ 4.5:1 sobre el color más claro de cada degradado.
+  final List<Color> exploreGradient;
   final List<Color> navigateGradient;
+
+  /// Manchas de luz difusas del fondo animado de Inicio.
+  final Color auroraA;
+  final Color auroraB;
   final Color onNavigate;
   final Color navigateIconBackground;
   final Color success;
@@ -45,7 +57,10 @@ class NaviColors extends ThemeExtension<NaviColors> {
       Theme.of(context).extension<NaviColors>() ?? NaviColors.light;
 
   static const light = NaviColors(
-    navigateGradient: [Color(0xFF173A6B), Color(0xFF0A1C36)],
+    exploreGradient: [Color(0xFF0B7A6C), Color(0xFF064A44)],
+    navigateGradient: [Color(0xFF2B4FA8), Color(0xFF0F1F47)],
+    auroraA: Color(0x5537D3BE),
+    auroraB: Color(0x444F7DF0),
     onNavigate: Colors.white,
     navigateIconBackground: Color(0x29FFFFFF),
     success: Color(0xFF0B7A55),
@@ -64,7 +79,10 @@ class NaviColors extends ThemeExtension<NaviColors> {
   );
 
   static const dark = NaviColors(
-    navigateGradient: [Color(0xFF13325A), Color(0xFF0A1A2E)],
+    exploreGradient: [Color(0xFF0B7A6C), Color(0xFF053B37)],
+    navigateGradient: [Color(0xFF2B4FA8), Color(0xFF0C1838)],
+    auroraA: Color(0x4026C6B0),
+    auroraB: Color(0x403D63D6),
     onNavigate: Colors.white,
     navigateIconBackground: Color(0xFF0F7A6C),
     success: Color(0xFF5FD7A6),
@@ -90,6 +108,12 @@ class NaviColors extends ThemeExtension<NaviColors> {
     if (other == null) return this;
     Color c(Color a, Color b) => Color.lerp(a, b, t)!;
     return NaviColors(
+      exploreGradient: [
+        c(exploreGradient[0], other.exploreGradient[0]),
+        c(exploreGradient[1], other.exploreGradient[1]),
+      ],
+      auroraA: c(auroraA, other.auroraA),
+      auroraB: c(auroraB, other.auroraB),
       navigateGradient: [
         c(navigateGradient[0], other.navigateGradient[0]),
         c(navigateGradient[1], other.navigateGradient[1]),
@@ -116,10 +140,12 @@ class NaviColors extends ThemeExtension<NaviColors> {
   }
 }
 
-/// Sistema visual de NAVI-EYES: azul marino + teal, Material 3.
+/// Sistema visual de NAVI-EYES: azul marino + teal, Material 3, con
+/// superficies redondeadas, degradados y movimiento (ver `motion.dart`).
 abstract final class AppTheme {
-  static const double radiusLarge = 22;
-  static const double radiusMedium = 16;
+  static const double radiusXLarge = 30;
+  static const double radiusLarge = 24;
+  static const double radiusMedium = 18;
 
   /// Alto mínimo de los botones principales. El objetivo táctil no depende
   /// del tamaño del texto: 56 dp supera holgadamente el mínimo de 48 dp.
@@ -284,6 +310,16 @@ abstract final class AppTheme {
       materialTapTargetSize: MaterialTapTargetSize.padded,
       extensions: [navi],
       textTheme: text,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: NaviPageTransitionsBuilder(),
+          TargetPlatform.iOS: NaviPageTransitionsBuilder(),
+          TargetPlatform.windows: NaviPageTransitionsBuilder(),
+          TargetPlatform.linux: NaviPageTransitionsBuilder(),
+          TargetPlatform.macOS: NaviPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: NaviPageTransitionsBuilder(),
+        },
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surface,
         foregroundColor: scheme.onSurface,
@@ -292,7 +328,6 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: true,
         titleTextStyle: text.titleLarge?.copyWith(color: scheme.onSurface),
-        shape: Border(bottom: BorderSide(color: scheme.outlineVariant)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(

@@ -135,11 +135,16 @@ class CameraService extends ChangeNotifier {
       _log('resume ignored: already running');
       return _lifecycleTask;
     }
-    if (_status == CameraServiceStatus.initializing || _wantsRunning) {
+    if (_wantsRunning) {
       _log('initialize ignored: already initializing');
       return _lifecycleTask;
     }
-    return initialize(onFrame: _frameHandler);
+    // También cubre una suspensión ocurrida a mitad de la inicialización: la
+    // sesión en curso queda obsoleta y el worker abre una nueva en lugar de
+    // quedarse en `initializing` sin sesión.
+    _wantsRunning = true;
+    _generation++;
+    return _ensureLifecycleWorker();
   }
 
   Future<void> suspend() {

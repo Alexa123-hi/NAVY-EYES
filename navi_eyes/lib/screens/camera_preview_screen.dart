@@ -214,7 +214,10 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
+    // `inactive` no suspende la cámara: Android lo emite también mientras se
+    // muestra un diálogo encima de la app (p. ej. el permiso de cámara la
+    // primera vez), y suspender ahí interrumpía la inicialización en curso.
+    if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _acceptDetectionResults = false;

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../app/theme_controller.dart';
@@ -5,26 +7,48 @@ import '../services/location/location_service_activator.dart';
 import '../services/system/system_status_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/feature_action.dart';
+import '../widgets/motion.dart';
 import '../widgets/navi_components.dart';
+import '../widgets/walking_logo.dart';
 import 'camera_preview_screen.dart';
 import 'location_status_screen.dart';
 import 'navigation_screen.dart';
 import 'technical_info_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.statusService});
+  const HomeScreen({super.key, this.statusService, this.locationActivator});
 
   final SystemStatusService? statusService;
+
+  /// Pide permiso y activación de la ubicación al llegar a Inicio.
+  final LocationServiceActivator? locationActivator;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+class _HomeScreenState extends State<HomeScreen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late final SystemStatusService _statusService =
       widget.statusService ?? const PlatformSystemStatusService();
+  late final LocationServiceActivator _locationActivator =
+      widget.locationActivator ?? const GeolocatorLocationServiceActivator();
   SystemStatus? _status;
   bool _checking = false;
+
+  /// La solicitud automática se hace una sola vez por sesión para no
+  /// insistir si el usuario la rechaza; después sigue disponible desde
+  /// «Estado de ubicación».
+  bool _askedLocation = false;
+
+  /// Movimiento ambiental (fondo y pulsos del logo). Se repite un número
+  /// limitado de ciclos: da vida al entrar sin gastar batería indefinidamente
+  /// y permite que los tests lleguen a un estado estable.
+  late final AnimationController _ambient = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 8),
+  );
+  bool _ambientStarted = false;
 
   @override
   void initState() {
@@ -34,8 +58,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_ambientStarted && Motion.enabled(context)) {
+      _ambientStarted = true;
+      _ambient.repeat(count: 2);
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _ambient.dispose();
     super.dispose();
   }
 
@@ -47,14 +81,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _refreshStatus() async {
     if (_checking) return;
     _checking = true;
+    SystemStatus? fresh;
     try {
-      final status = await _statusService.check();
-      if (mounted) setState(() => _status = status);
+      fresh = await _statusService.check();
+      if (mounted) setState(() => _status = fresh);
     } on Object {
       /* Si falla la consulta se mantiene el último estado conocido. */
     } finally {
       _checking = false;
     }
+    if (fresh != null && mounted) await _maybeAskLocation(fresh);
+  }
+
+  /// Muestra el diálogo de permiso de Android y, si el GPS está apagado, el
+  /// diálogo oficial «Activar ubicación», sin que el usuario tenga que buscar
+  /// la opción.
+  Future<void> _maybeAskLocation(SystemStatus status) async {
+    if (_askedLocation) return;
+    final needsAccess =
+        status.location == LocationPanelState.permissionDenied ||
+        status.location == LocationPanelState.serviceDisabled;
+    if (!needsAccess) return;
+    _askedLocation = true;
+    try {
+      await _locationActivator.requestActivation();
+    } on Object {
+      /* Sin plugin o sin respuesta: el aviso de Inicio sigue ofreciendo
+         activarla manualmente. */
+    }
+    if (mounted) await _refreshStatus();
   }
 
   Future<void> _open(Widget screen) async {
@@ -66,72 +121,99 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.center,
-            colors: [
-              scheme.primaryContainer.withValues(alpha: 0.45),
-              scheme.surface,
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _header(context),
-                    const SizedBox(height: 24),
-                    const SectionOverline(
-                      '¿Qué quieres hacer?',
-                      uppercase: false,
-                    ),
-                    const SizedBox(height: 4),
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        'Muévete con mayor confianza',
-                        style: textTheme.headlineMedium,
+      body: Stack(
+        children: [
+          Positioned.fill(child: _AuroraBackground(animation: _ambient)),
+          SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Entrance(child: _header(context)),
+                      const SizedBox(height: 32),
+                      Entrance(
+                        delay: const Duration(milliseconds: 80),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionOverline(
+                              '¿Qué quieres hacer?',
+                              uppercase: false,
+                            ),
+                            const SizedBox(height: 6),
+                            Semantics(
+                              header: true,
+                              child: ShaderMask(
+                                blendMode: BlendMode.srcIn,
+                                shaderCallback: (bounds) => LinearGradient(
+                                  colors: [scheme.onSurface, scheme.primary],
+                                  stops: const [0.55, 1],
+                                ).createShader(bounds),
+                                child: Text(
+                                  'Muévete con mayor confianza',
+                                  style: textTheme.headlineMedium?.copyWith(
+                                    fontSize: 30,
+                                    height: 1.12,
+                                    letterSpacing: -0.6,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    FeatureAction(
-                      label: 'Explorar entorno',
-                      description: 'Identifica lo que está frente a ti',
-                      icon: Icons.photo_camera_outlined,
-                      onPressed: () => _open(const CameraPreviewScreen()),
-                    ),
-                    const SizedBox(height: 12),
-                    FeatureAction(
-                      label: 'Navegar a un destino',
-                      description:
-                          'Encuentra una ruta peatonal hacia tu destino',
-                      icon: Icons.near_me_outlined,
-                      style: FeatureActionStyle.emphasized,
-                      onPressed: () => _open(const NavigationScreen()),
-                    ),
-                    const SizedBox(height: 12),
-                    _systemStatus(context),
-                    const SizedBox(height: 4),
-                    const Divider(),
-                    _technicalModeEntry(context),
-                    const SizedBox(height: 12),
-                    _safetyNotice(context),
-                  ],
+                      const SizedBox(height: 18),
+                      Entrance(
+                        delay: const Duration(milliseconds: 140),
+                        child: _systemStatus(context),
+                      ),
+                      const SizedBox(height: 20),
+                      Entrance(
+                        delay: const Duration(milliseconds: 200),
+                        child: FeatureAction(
+                          label: 'Explorar entorno',
+                          description: 'Identifica lo que está frente a ti',
+                          icon: Icons.photo_camera_outlined,
+                          onPressed: () => _open(const CameraPreviewScreen()),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Entrance(
+                        delay: const Duration(milliseconds: 280),
+                        child: FeatureAction(
+                          label: 'Navegar a un destino',
+                          description:
+                              'Encuentra una ruta peatonal hacia tu destino',
+                          icon: Icons.near_me_outlined,
+                          style: FeatureActionStyle.emphasized,
+                          onPressed: () => _open(const NavigationScreen()),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      Entrance(
+                        delay: const Duration(milliseconds: 360),
+                        child: _technicalModeEntry(context),
+                      ),
+                      const SizedBox(height: 12),
+                      Entrance(
+                        delay: const Duration(milliseconds: 420),
+                        child: _safetyNotice(context),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -143,31 +225,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       children: [
-        ExcludeSemantics(
-          child: Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [
-                BoxShadow(
-                  color: scheme.shadow.withValues(alpha: 0.10),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Image.asset(
-              'assets/icon/navi_eyes_icon.png',
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) =>
-                  Icon(Icons.visibility, color: scheme.primary, size: 24),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
+        _PulsingLogo(animation: _ambient),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,7 +235,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 header: true,
                 child: Text(
                   'NAVI-EYES',
-                  style: textTheme.headlineSmall?.copyWith(letterSpacing: 0.8),
+                  style: textTheme.headlineSmall?.copyWith(
+                    letterSpacing: 1.2,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               Text(
@@ -191,15 +253,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         const SizedBox(width: 4),
         if (themeController != null) ...[
           _HeaderButton(
-            icon: dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            icon: dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
             label: dark ? 'Activar modo claro' : 'Activar modo oscuro',
             onPressed: () =>
                 themeController.toggle(Theme.of(context).brightness),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
         ],
         _HeaderButton(
-          icon: Icons.location_on_outlined,
+          icon: Icons.location_on_rounded,
           label: 'Estado de ubicación',
           onPressed: _openLocationStatus,
         ),
@@ -252,8 +314,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     }
     final scheme = Theme.of(context).colorScheme;
+    final accent = tone.foreground(context);
+    final radius = BorderRadius.circular(AppTheme.radiusLarge);
     final row = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
       child: Row(
         children: [
           ExcludeSemantics(
@@ -263,15 +327,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2.5),
                   )
-                : Icon(tone.icon, color: tone.foreground(context), size: 22),
+                : _StatusBeacon(color: accent, icon: tone.icon),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 2,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(title, style: Theme.of(context).textTheme.titleSmall),
                 if (detail.isNotEmpty)
@@ -286,12 +348,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           if (onTap != null)
             ExcludeSemantics(
-              child: Icon(
-                Icons.chevron_right_rounded,
-                color: scheme.onSurfaceVariant,
-              ),
+              child: Icon(Icons.chevron_right_rounded, color: accent),
             ),
         ],
+      ),
+    );
+    final card = AnimatedContainer(
+      duration: Motion.medium,
+      curve: Motion.curve,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        color: Color.alphaBlend(
+          accent.withValues(alpha: 0.08),
+          scheme.surfaceContainerLowest.withValues(alpha: 0.85),
+        ),
+        border: Border.all(color: accent.withValues(alpha: 0.28)),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: AnimatedSwitcher(
+              duration: Motion.enabled(context) ? Motion.medium : Duration.zero,
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.centerLeft,
+                children: [...previous, ?current],
+              ),
+              child: KeyedSubtree(key: ValueKey('$tone$title'), child: row),
+            ),
+          ),
+        ),
       ),
     );
     return Semantics(
@@ -300,59 +389,58 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       label: detail.isEmpty ? title : '$title. $detail',
       excludeSemantics: true,
       onTap: onTap,
-      child: onTap == null
-          ? ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: row,
-            )
-          : InkWell(
-              borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-              onTap: onTap,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: row,
-              ),
-            ),
+      child: card,
     );
   }
 
   Widget _technicalModeEntry(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(AppTheme.radiusMedium);
     return Semantics(
       button: true,
       label: 'Modo técnico / desarrollo',
       hint: 'Información de modelos, GPS y rutas para desarrollo',
       excludeSemantics: true,
       onTap: () => _open(const TechnicalInfoScreen()),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-        onTap: () => _open(const TechnicalInfoScreen()),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.settings_outlined,
-                  color: scheme.onSurfaceVariant,
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Modo técnico / desarrollo',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
+      child: PressableScale(
+        child: Material(
+          color: scheme.surfaceContainerLowest.withValues(alpha: 0.7),
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(color: scheme.outlineVariant),
+          ),
+          child: InkWell(
+            borderRadius: radius,
+            onTap: () => _open(const TechnicalInfoScreen()),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  children: [
+                    IconTile(
+                      icon: Icons.memory_rounded,
+                      size: 36,
+                      background: scheme.secondaryContainer,
+                      foreground: scheme.onSecondaryContainer,
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Modo técnico / desarrollo',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ],
                 ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -369,9 +457,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           'profesional.',
       excludeSemantics: true,
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: scheme.surfaceContainerLow,
+          color: scheme.surfaceContainerLow.withValues(alpha: 0.8),
           borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
         ),
         child: Row(
@@ -399,6 +487,168 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
+/// Fondo con dos manchas de luz difusas que se desplazan lentamente.
+class _AuroraBackground extends StatelessWidget {
+  const _AuroraBackground({required this.animation});
+
+  final Animation<double> animation;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final navi = NaviColors.of(context);
+    return ExcludeSemantics(
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: animation,
+          builder: (context, _) {
+            final a = animation.value * 2 * math.pi;
+            return DecoratedBox(
+              decoration: BoxDecoration(color: scheme.surface),
+              child: Stack(
+                children: [
+                  _blob(
+                    Alignment(
+                      -0.9 + 0.25 * math.sin(a),
+                      -1.0 + 0.1 * math.cos(a),
+                    ),
+                    navi.auroraA,
+                    1.3,
+                  ),
+                  _blob(
+                    Alignment(
+                      1.0 + 0.2 * math.cos(a),
+                      -0.45 + 0.15 * math.sin(a),
+                    ),
+                    navi.auroraB,
+                    1.1,
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _blob(Alignment center, Color color, double radius) => Positioned.fill(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: center,
+          radius: radius,
+          colors: [color, color.withValues(alpha: 0)],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Logo con ondas concéntricas tipo radar: evoca la «visión» de la app.
+class _PulsingLogo extends StatelessWidget {
+  const _PulsingLogo({required this.animation});
+
+  final Animation<double> animation;
+
+  /// Proporción del logo (1066×695) con un margen blanco: cabe completo, sin
+  /// recortar el ojo ni el pin.
+  static const _width = 78.0;
+  static const _height = 54.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: _width,
+        height: _height,
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            AnimatedBuilder(
+              animation: animation,
+              builder: (context, _) {
+                // Tres pulsos por ciclo, desfasados en dos ondas.
+                final running = animation.isAnimating;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    for (final phase in const [0.0, 0.5])
+                      if (running)
+                        _ring(
+                          (animation.value * 3 + phase) % 1,
+                          scheme.primary,
+                        ),
+                  ],
+                );
+              },
+            ),
+            Container(
+              width: _width,
+              height: _height,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: scheme.primary.withValues(alpha: 0.30),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              // Unos pasos al entrar y luego quieto; un toque repite.
+              child: const Center(
+                child: WalkingLogo(cycles: 5, replayOnTap: true),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _ring(double t, Color color) => IgnorePointer(
+    child: Container(
+      width: _width + 26 * t,
+      height: _height + 26 * t,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16 + 10 * t),
+        border: Border.all(
+          color: color.withValues(alpha: 0.45 * (1 - t)),
+          width: 2,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Punto de estado con halo suave detrás del icono.
+class _StatusBeacon extends StatelessWidget {
+  const _StatusBeacon({required this.color, required this.icon});
+
+  final Color color;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 36,
+    height: 36,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: color.withValues(alpha: 0.14),
+      boxShadow: [
+        BoxShadow(color: color.withValues(alpha: 0.25), blurRadius: 12),
+      ],
+    ),
+    child: Icon(icon, color: color, size: 20),
+  );
+}
+
 class _HeaderButton extends StatelessWidget {
   const _HeaderButton({
     required this.icon,
@@ -421,22 +671,34 @@ class _HeaderButton extends StatelessWidget {
         excludeSemantics: true,
         onTap: onPressed,
         // Área táctil de 48 dp aunque el icono sea pequeño.
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: OutlinedButton(
-            onPressed: onPressed,
-            style: OutlinedButton.styleFrom(
-              padding: EdgeInsets.zero,
-              minimumSize: const Size(48, 48),
-              shape: const CircleBorder(),
-              backgroundColor: scheme.surfaceContainerLowest.withValues(
-                alpha: 0.7,
+        child: PressableScale(
+          scale: 0.9,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: OutlinedButton(
+              onPressed: onPressed,
+              style: OutlinedButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(48, 48),
+                shape: const CircleBorder(),
+                backgroundColor: scheme.surfaceContainerLowest.withValues(
+                  alpha: 0.75,
+                ),
+                side: BorderSide(color: scheme.outlineVariant),
+                foregroundColor: scheme.onSurface,
               ),
-              side: BorderSide(color: scheme.outlineVariant),
-              foregroundColor: scheme.onSurface,
+              child: AnimatedSwitcher(
+                duration: Motion.enabled(context)
+                    ? Motion.medium
+                    : Duration.zero,
+                transitionBuilder: (child, animation) => RotationTransition(
+                  turns: Tween<double>(begin: -0.25, end: 0).animate(animation),
+                  child: ScaleTransition(scale: animation, child: child),
+                ),
+                child: Icon(icon, key: ValueKey(icon), size: 22),
+              ),
             ),
-            child: Icon(icon, size: 22),
           ),
         ),
       ),
