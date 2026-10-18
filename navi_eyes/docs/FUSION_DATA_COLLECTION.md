@@ -4,6 +4,18 @@ Fecha: 16 de octubre de 2026. Preparación técnica; **sin campaña de captura,
 entrenamiento, datos de entrenamiento ficticios ni validación física**.
 Fuente semántica: [FUSION_FEATURE_DESIGN.md](FUSION_FEATURE_DESIGN.md).
 
+**Continuación del 17 de octubre de 2026:** ya existe un Modo Investigación
+opt-in dentro de Modo técnico, con muestreo explícito a 1 Hz, cierre verificable,
+segmentos y anotaciones humanas separadas. La descripción/validación del 16 de
+octubre que sigue se conserva como antecedente. El funcionamiento vigente de
+sesiones, privacidad y anotación está en
+[FUSION_ANNOTATION_PROTOCOL.md](FUSION_ANNOTATION_PROTOCOL.md).
+El protocolo independiente `navi_fusion_human_5level_v1` reemplaza la antigua
+rúbrica de targets, sin cambiar schema/version/hash/dimensiones de features.
+FINAL exige seis selecciones; PENDING/EXCLUDED conservan null donde falte
+evidencia y motivo obligatorio. Los campos de targets de capture.jsonl siguen
+null y sus máscaras cero; no son etiquetas negativas ni se sobrescriben.
+
 ## Contrato y alcance
 
 - `schema_id`: `navi_eyes_fusion`.
@@ -248,9 +260,10 @@ reales (hashes de modelos y configuración), no valores de pruebas.
 
 El lector valida longitudes, máscaras, finitud y esquema. Rechaza etiquetas
 rellenadas o campos raíz desconocidos: esta API corresponde a **captura sin
-anotar**. Un flujo futuro de anotación versionado incorporará tres relevancias
-y tres urgencias ordinales, con máscaras independientes, sin modificar estos
-archivos brutos ni generar labels desde las features.
+anotar**. El flujo separado de anotación utiliza el protocolo aprobado de cinco
+niveles descrito arriba; no modifica estos archivos brutos ni genera labels
+desde las features. Las seis máscaras cero de captura no son máscaras de
+aplicabilidad de una futura anotación FINAL.
 
 ## Recorder, backpressure y fallos
 

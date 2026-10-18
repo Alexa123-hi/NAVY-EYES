@@ -392,16 +392,28 @@ Sustituir [OBSTACULO, SEMAFORO, NAVEGACION, ENTORNO] por **tres canales no exclu
 
 Recomendación: **dos tareas supervisadas por canal: relevancia y urgencia de comunicación**. Prioridad se deriva después de ambas; no entrenar una “ponderación correcta” sin ground truth, ni forzar softmax de pesos que sumen 1. Los tres canales pueden ser importantes o los tres irrelevantes. Esto no selecciona una ruta segura, una clase nueva ni un objeto particular.
 
-Rubrica inicial a revisar con especialistas de orientación y usuarios:
+**Política de anotación aprobada el 17 de octubre de 2026:** el protocolo
+`navi_fusion_human_5level_v1` sustituye la rúbrica provisional de tres niveles,
+la regla de urgencia no aplicable cuando relevance=0 y la propuesta asociada de
+12 logits. No se selecciona ni implementa una arquitectura de salida entrenable.
+El esquema de entrada `navi_eyes_fusion / 2.0.0-draft1` y sus 308 entradas no cambian.
 
-| Target ordinal por canal | 0 | 1 | 2 |
-|---|---|---|---|
-| relevance | No aporta información útil a la tarea definida | Útil como contexto secundario | Útil para atención/comunicación actual |
-| communication_urgency | Puede diferirse sin perder utilidad | Conviene en la próxima oportunidad de comunicación | Requiere prioridad temporal sobre información diferible |
+Cada anotación FINAL exige exactamente seis juicios humanos independientes:
+`object_relevance`, `object_urgency`, `environment_relevance`,
+`environment_urgency`, `navigation_relevance`, `navigation_urgency`.
+Solo admiten 0.00=ninguna, 0.25=baja, 0.50=media, 0.75=alta, 1.00=crítica.
+Relevancia significa utilidad para la tarea; urgencia, prioridad temporal de
+comunicar. relevance=0 no rellena ni restringe automáticamente urgency.
 
-La urgencia no es gravedad física ni tiempo a colisión; no hay fuente para metros/TTC de objetos. Protocolo debe definir ejemplos reales y desacuerdos antes de etiquetar. Cuando relevance=0, no forzar urgencia=0 como verdad: dejar máscara de urgencia=0 (no aplicable). Si ni siquiera la relevancia es juzgable, su máscara=0, sin completar una etiqueta negativa.
-
-Targets por fila: 3 relevancias y 3 urgencias ordinales, con 6 máscaras independientes. Propuesta de salida entrenable: 6 cabezas ordinales de dos umbrales cada una, **12 logits**; orden fijo relevance_object/env/nav y urgency_object/env/nav. Alternativa solo para ablation: clasificación ordinal de tres categorías por cabeza. Aún no se selecciona arquitectura, función de pérdida final ni tecnología de despliegue.
+0.00 es un juicio humano de ausencia, nunca desconocido/no evaluable.
+Si falta evidencia para uno o más targets, la anotación permanece PENDING o
+EXCLUDED con motivo explícito y valores no evaluados null; nunca se rellena
+con cero. Ninguno de esos estados constituye etiquetado FINAL para entrenamiento.
+Las capturas originales conservan sus targets null y máscaras de targets cero;
+las anotaciones se guardan por separado bajo su protocol_version independiente.
+No convertir esas máscaras de captura en seis labels negativos ni reutilizar
+la antigua propuesta ordinal como si definiera esta nueva rúbrica.
+Véase [FUSION_ANNOTATION_PROTOCOL.md](FUSION_ANNOTATION_PROTOCOL.md).
 
 No añadir un séptimo target “prioridad” duplicado: evaluar ranking entre canales a partir de urgencia y relevancia anotadas. Criterio inicial para evaluación de orden: urgencia entre relevantes y luego relevancia, dejando empate como empate. Una futura política de emisión necesitará abstención, límites de repetición y salvaguardas; **no se implementa ni se autoriza ahora**.
 

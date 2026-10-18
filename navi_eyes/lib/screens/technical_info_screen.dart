@@ -8,6 +8,7 @@ import '../services/location/location_service.dart';
 import '../services/navigation/navigation_coordinator.dart';
 import '../theme/app_theme.dart';
 import '../widgets/navi_components.dart';
+import 'research_screen.dart';
 
 /// Resumen de configuración para desarrollo y evidencia académica.
 /// Solo lee constantes existentes; no modifica modelos ni servicios.
@@ -26,6 +27,13 @@ class TechnicalInfoScreen extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ResearchScreen()),
+            ),
+            icon: const Icon(Icons.science_outlined),
+            label: const Text('Modo Investigación · captura y anotación'),
+          ),
           Text(
             'Información para desarrollo y evidencia académica. Las métricas '
             'en vivo aparecen en «Modo técnico / desarrollo» dentro de '
