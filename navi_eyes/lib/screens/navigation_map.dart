@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../config/google_maps_config.dart';
+import '../models/navigation_observation.dart';
 import '../models/navigation_route.dart';
 import '../services/navigation/navigation_coordinator.dart';
+import '../services/navigation/navigation_math.dart';
 import '../theme/app_theme.dart';
 
 /// Mapa complementario con Google Maps. Observa el coordinador existente;
@@ -26,6 +28,16 @@ class _NavigationMapState extends State<NavigationMap> {
   GoogleMapController? _controller;
   NavigationRoute? _lastRoute;
   List<LatLng> _routePoints = const [];
+
+  /// Durante la navegación la cámara sigue al usuario hasta que mueve el mapa
+  /// con el dedo; «Centrar en mi ubicación» lo reactiva.
+  bool _following = false;
+  bool _wasNavigating = false;
+  LatLng? _lastFollowed;
+  double _bearing = 0;
+
+  static const _followZoom = 18.0;
+  static const _followTilt = 45.0;
 
   @override
   void dispose() {
@@ -60,9 +72,50 @@ class _NavigationMapState extends State<NavigationMap> {
     }
   }
 
+  /// Cámara de navegación: centrada en el usuario, inclinada y girada hacia
+  /// donde camina (rumbo GPS si se mueve; si no, hacia el siguiente punto de
+  /// la ruta).
+  Future<void> _follow() async {
+    final controller = _controller;
+    final location = widget.coordinator.location;
+    if (controller == null || location == null || !location.available) return;
+    final here = LatLng(location.latitude!, location.longitude!);
+    _lastFollowed = here;
+    final heading = location.headingDegrees;
+    final moving = (location.speedMetersPerSecond ?? 0) >= 0.6;
+    final ahead = aheadOnRoute(here, _routePoints);
+    if (heading != null && moving) {
+      _bearing = heading;
+    } else if (ahead != null) {
+      _bearing = bearingDegrees(
+        GeoPoint(here.latitude, here.longitude),
+        GeoPoint(ahead.latitude, ahead.longitude),
+      );
+    }
+    try {
+      await controller.animateCamera(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(
+            target: here,
+            zoom: _followZoom,
+            tilt: _followTilt,
+            bearing: _bearing,
+          ),
+        ),
+      );
+    } on Object {
+      /* Mapa cerrándose. */
+    }
+  }
+
   Future<void> _recenter() async {
     final location = widget.coordinator.location;
     if (_controller == null || location == null || !location.available) {
+      return;
+    }
+    if (widget.coordinator.isNavigating) {
+      setState(() => _following = true);
+      await _follow();
       return;
     }
     await _controller!.animateCamera(
@@ -88,8 +141,27 @@ class _NavigationMapState extends State<NavigationMap> {
                 .map((p) => LatLng(p.latitude, p.longitude))
                 .toList(growable: false) ??
             const [];
+        // Una ruta recalculada no saca al usuario del modo seguimiento.
+        if (!_following) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _fit();
+          });
+        }
+      }
+      final navigating =
+          coordinator.isNavigating ||
+          coordinator.observation.state == NavigationServiceState.navigating;
+      if (navigating != _wasNavigating) {
+        _wasNavigating = navigating;
+        _following = navigating;
+        _lastFollowed = null;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _fit();
+          if (!mounted) return;
+          if (navigating) {
+            _follow();
+          } else {
+            _fit();
+          }
         });
       }
       final location = coordinator.location;
@@ -100,6 +172,14 @@ class _NavigationMapState extends State<NavigationMap> {
       final target = destination == null
           ? null
           : LatLng(destination.latitude, destination.longitude);
+      if (navigating &&
+          _following &&
+          current != null &&
+          current != _lastFollowed) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _following) _follow();
+        });
+      }
       if (current == null && target == null) {
         return _placeholder(
           context,
@@ -142,49 +222,63 @@ class _NavigationMapState extends State<NavigationMap> {
                 child: Stack(
                   children: [
                     ExcludeSemantics(
-                      child: GoogleMap(
-                        initialCameraPosition: CameraPosition(
-                          target: current ?? target!,
-                          zoom: 15,
-                        ),
-                        onMapCreated: (controller) {
-                          _controller = controller;
-                          _fit();
+                      child: Listener(
+                        // Mover el mapa con el dedo pausa el seguimiento.
+                        onPointerDown: (_) {
+                          if (_following) setState(() => _following = false);
                         },
-                        style: Theme.of(context).brightness == Brightness.dark
-                            ? darkMapStyle
-                            : null,
-                        // Punto azul estándar de Google para la ubicación.
-                        myLocationEnabled: current != null,
-                        myLocationButtonEnabled: false,
-                        zoomControlsEnabled: false,
-                        mapToolbarEnabled: false,
-                        compassEnabled: true,
-                        polylines: routePolylines(
-                          _routePoints,
-                          color: NaviColors.of(context).route,
-                          outline:
-                              Theme.of(context).brightness == Brightness.dark
-                              ? const Color(0xFF0A1A2E)
-                              : Colors.white,
-                        ),
-                        markers: {
-                          if (target != null)
-                            Marker(
-                              markerId: const MarkerId('destination'),
-                              position: target,
-                              infoWindow: InfoWindow(title: destination!.name),
-                            ),
-                        },
-                        // El mapa vive dentro de una lista desplazable: sin
-                        // esto, el scroll vertical se queda con los gestos.
-                        gestureRecognizers: {
-                          Factory<OneSequenceGestureRecognizer>(
-                            EagerGestureRecognizer.new,
+                        child: GoogleMap(
+                          initialCameraPosition: CameraPosition(
+                            target: current ?? target!,
+                            zoom: 15,
                           ),
-                        },
+                          onMapCreated: (controller) {
+                            _controller = controller;
+                            _fit();
+                          },
+                          style: Theme.of(context).brightness == Brightness.dark
+                              ? darkMapStyle
+                              : null,
+                          // Punto azul estándar de Google para la ubicación.
+                          myLocationEnabled: current != null,
+                          myLocationButtonEnabled: false,
+                          zoomControlsEnabled: false,
+                          mapToolbarEnabled: false,
+                          compassEnabled: true,
+                          polylines: routePolylines(
+                            _routePoints,
+                            color: NaviColors.of(context).route,
+                            outline:
+                                Theme.of(context).brightness == Brightness.dark
+                                ? const Color(0xFF0A1A2E)
+                                : Colors.white,
+                          ),
+                          markers: {
+                            if (target != null)
+                              Marker(
+                                markerId: const MarkerId('destination'),
+                                position: target,
+                                infoWindow: InfoWindow(
+                                  title: destination!.name,
+                                ),
+                              ),
+                          },
+                          // El mapa vive dentro de una lista desplazable: sin
+                          // esto, el scroll vertical se queda con los gestos.
+                          gestureRecognizers: {
+                            Factory<OneSequenceGestureRecognizer>(
+                              EagerGestureRecognizer.new,
+                            ),
+                          },
+                        ),
                       ),
                     ),
+                    if (navigating && !_following && current != null)
+                      Positioned(
+                        left: 12,
+                        top: 12,
+                        child: _followHint(context),
+                      ),
                     Positioned(
                       right: 12,
                       bottom: 16,
@@ -199,7 +293,10 @@ class _NavigationMapState extends State<NavigationMap> {
                           _cameraButton(
                             label: 'Mostrar ruta y ubicación',
                             icon: Icons.center_focus_strong,
-                            onPressed: _fit,
+                            onPressed: () {
+                              setState(() => _following = false);
+                              _fit();
+                            },
                           ),
                         ],
                       ),
@@ -229,6 +326,37 @@ class _NavigationMapState extends State<NavigationMap> {
         ],
       );
     },
+  );
+
+  /// Aviso visible cuando el usuario movió el mapa durante la navegación.
+  Widget _followHint(BuildContext context) => Material(
+    color: NaviColors.of(context).mapControlBackground,
+    elevation: 3,
+    borderRadius: BorderRadius.circular(20),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: _recenter,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.navigation_rounded,
+              size: 18,
+              color: NaviColors.of(context).mapControlForeground,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'Volver a seguirme',
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: NaviColors.of(context).mapControlForeground,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
   );
 
   Widget _placeholder(BuildContext context, IconData icon, String text) {
@@ -291,6 +419,27 @@ class _NavigationMapState extends State<NavigationMap> {
       ),
     ),
   );
+}
+
+/// Punto de la ruta ~25 m por delante del más cercano al usuario.
+@visibleForTesting
+LatLng? aheadOnRoute(LatLng here, List<LatLng> route) {
+  if (route.length < 2) return null;
+  final origin = GeoPoint(here.latitude, here.longitude);
+  GeoPoint g(LatLng p) => GeoPoint(p.latitude, p.longitude);
+  var nearest = 0;
+  var best = double.infinity;
+  for (var i = 0; i < route.length; i++) {
+    final d = geographicDistanceMeters(origin, g(route[i]));
+    if (d < best) {
+      best = d;
+      nearest = i;
+    }
+  }
+  for (var i = nearest + 1; i < route.length; i++) {
+    if (geographicDistanceMeters(origin, g(route[i])) >= 25) return route[i];
+  }
+  return nearest + 1 < route.length ? route.last : null;
 }
 
 /// Límites que contienen todos los puntos.

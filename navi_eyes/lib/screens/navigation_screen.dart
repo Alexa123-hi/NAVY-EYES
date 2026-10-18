@@ -11,6 +11,7 @@ import '../services/location/location_settings_service.dart';
 import '../services/navigation/navigation_coordinator.dart';
 import '../services/navigation/navigation_math.dart';
 import '../services/navigation/place_search_service.dart';
+import '../services/navigation/voice_guidance.dart';
 import '../services/fusion/fusion_trace_collector.dart';
 import '../theme/app_theme.dart';
 import '../widgets/location_status_panel.dart';
@@ -28,6 +29,7 @@ class NavigationScreen extends StatefulWidget {
     this.now,
     this.fusionTrace,
     this.autoLocate = true,
+    this.speaker,
   });
 
   final NavigationCoordinator? coordinator;
@@ -42,6 +44,9 @@ class NavigationScreen extends StatefulWidget {
   /// búsqueda priorice lugares cercanos sin tocar «Activar ubicación».
   final bool autoLocate;
 
+  /// Voz de las indicaciones; por defecto el TTS de Android.
+  final Speaker? speaker;
+
   @override
   State<NavigationScreen> createState() => _NavigationScreenState();
 }
@@ -50,6 +55,7 @@ class _NavigationScreenState extends State<NavigationScreen>
     with WidgetsBindingObserver {
   late final NavigationCoordinator _coordinator;
   late final bool _ownsCoordinator;
+  late final VoiceGuidance _voice;
   final _nameController = TextEditingController();
   final _latitudeController = TextEditingController();
   final _longitudeController = TextEditingController();
@@ -82,6 +88,7 @@ class _NavigationScreenState extends State<NavigationScreen>
     _ownsCoordinator = widget.coordinator == null;
     _coordinator = widget.coordinator ?? NavigationCoordinator();
     _detachFusionTrace = widget.fusionTrace?.attachNavigation(_coordinator);
+    _voice = VoiceGuidance(coordinator: _coordinator, speaker: widget.speaker);
     _searchService = widget.searchService ?? createDefaultPlaceSearchService();
     _map =
         widget.mapBuilder?.call(_coordinator) ??
@@ -109,6 +116,7 @@ class _NavigationScreenState extends State<NavigationScreen>
   @override
   void dispose() {
     _detachFusionTrace?.call();
+    _voice.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _nameController.dispose();
     _latitudeController.dispose();
@@ -318,6 +326,8 @@ class _NavigationScreenState extends State<NavigationScreen>
       const SizedBox(height: 12),
       _map,
       const SizedBox(height: 12),
+      _voiceControls(),
+      const SizedBox(height: 12),
       PrimaryActionButton(
         label: 'Detener navegación',
         icon: Icons.stop_circle_outlined,
@@ -327,6 +337,29 @@ class _NavigationScreenState extends State<NavigationScreen>
       ),
     ];
   }
+
+  /// Repetir la indicación y activar/silenciar la voz.
+  Widget _voiceControls() => Row(
+    children: [
+      Expanded(
+        child: SecondaryActionButton(
+          label: 'Repetir indicación',
+          icon: Icons.replay_rounded,
+          onPressed: _voice.repeat,
+        ),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: SecondaryActionButton(
+          label: _voice.enabled ? 'Silenciar voz' : 'Activar voz',
+          icon: _voice.enabled
+              ? Icons.volume_up_rounded
+              : Icons.volume_off_rounded,
+          onPressed: () => setState(() => _voice.setEnabled(!_voice.enabled)),
+        ),
+      ),
+    ],
+  );
 
   // ---------------------------------------------------------------------------
   // Ubicación
