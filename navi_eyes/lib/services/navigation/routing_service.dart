@@ -110,7 +110,12 @@ class HttpRoutingTransport implements RoutingTransport {
     try {
       final request = await client.postUrl(uri).timeout(timeout);
       headers.forEach(request.headers.set);
-      request.write(jsonEncode(body));
+      // Bytes UTF-8 explícitos: `write` usa Latin-1 si el Content-Type no
+      // declara charset, y Google recibía las tildes dañadas («ubicación»
+      // llegaba inválida: la voz la pronunciaba mal y la búsqueda fallaba).
+      final bytes = utf8.encode(jsonEncode(body));
+      request.headers.contentLength = bytes.length;
+      request.add(bytes);
       final response = await request.close().timeout(timeout);
       return RoutingTransportResponse(
         response.statusCode,

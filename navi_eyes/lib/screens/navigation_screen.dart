@@ -13,9 +13,14 @@ import '../services/navigation/navigation_math.dart';
 import '../services/navigation/place_search_service.dart';
 import '../services/navigation/voice_guidance.dart';
 import '../services/fusion/fusion_trace_collector.dart';
+import '../services/voice/voice_assistant.dart';
+import '../services/voice/voice_commands.dart';
+import '../services/voice/where_am_i.dart';
+import '../services/navigation/google_maps_services.dart';
 import '../theme/app_theme.dart';
 import '../widgets/location_status_panel.dart';
 import '../widgets/navi_components.dart';
+import '../widgets/voice_screen.dart';
 import 'navigation_map.dart';
 
 class NavigationScreen extends StatefulWidget {
@@ -30,6 +35,8 @@ class NavigationScreen extends StatefulWidget {
     this.fusionTrace,
     this.autoLocate = true,
     this.speaker,
+    this.voiceCommand,
+    this.geocoder,
   });
 
   final NavigationCoordinator? coordinator;
@@ -47,12 +54,19 @@ class NavigationScreen extends StatefulWidget {
   /// Voz de las indicaciones; por defecto el TTS de Android.
   final Speaker? speaker;
 
+  /// Orden de voz con la que se abrió la pantalla («llévame a…»); se atiende
+  /// al llegar.
+  final VoiceCommand? voiceCommand;
+
+  /// Dirección para «¿dónde estoy?»; por defecto Google Geocoding.
+  final GoogleReverseGeocoder? geocoder;
+
   @override
   State<NavigationScreen> createState() => _NavigationScreenState();
 }
 
 class _NavigationScreenState extends State<NavigationScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, VoiceScreen<NavigationScreen> {
   late final NavigationCoordinator _coordinator;
   late final bool _ownsCoordinator;
   late final VoiceGuidance _voice;
@@ -88,13 +102,23 @@ class _NavigationScreenState extends State<NavigationScreen>
     _ownsCoordinator = widget.coordinator == null;
     _coordinator = widget.coordinator ?? NavigationCoordinator();
     _detachFusionTrace = widget.fusionTrace?.attachNavigation(_coordinator);
-    _voice = VoiceGuidance(coordinator: _coordinator, speaker: widget.speaker);
+    _voice = VoiceGuidance(
+      coordinator: _coordinator,
+      speaker: widget.speaker ?? VoiceScope.read(context)?.guidanceSpeaker,
+    );
     _searchService = widget.searchService ?? createDefaultPlaceSearchService();
     _map =
         widget.mapBuilder?.call(_coordinator) ??
         NavigationMap(coordinator: _coordinator);
-    if (widget.autoLocate) {
+    // «¿Dónde estoy?» ya activa la ubicación (con sus diálogos si hacen falta).
+    if (widget.autoLocate &&
+        widget.voiceCommand?.intent != VoiceIntent.whereAmI) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _autoLocate());
+    }
+    if (widget.voiceCommand case final command?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) handleVoiceCommand(command);
+      });
     }
   }
 
@@ -268,7 +292,9 @@ class _NavigationScreenState extends State<NavigationScreen>
                 const SizedBox(width: 12),
                 Expanded(
                   child: Semantics(
-                    liveRegion: true,
+                    // Con la voz activa, ella anuncia la maniobra (por TalkBack
+                    // si está activo); aquí solo se deja para leer al tocar.
+                    liveRegion: !_voice.enabled,
                     label: 'Próxima indicación: $instruction',
                     excludeSemantics: true,
                     child: Text(
@@ -360,6 +386,249 @@ class _NavigationScreenState extends State<NavigationScreen>
       ),
     ],
   );
+
+  // ---------------------------------------------------------------------------
+  // Voz
+  // ---------------------------------------------------------------------------
+
+  @override
+  String get voiceScreenName => 'Navegación';
+
+  @override
+  String get voiceScreenHelp => _coordinator.isNavigating
+      ? 'Estás navegando. Puedes decir: cuánto falta; repetir; silenciar o '
+            'activar voz; detener navegación; o llévame a, y otro lugar.'
+      : 'Estás en navegación. Di llévame a, y el nombre del lugar o la '
+            'dirección. Por ejemplo: llévame a la biblioteca central.';
+
+  /// Si se llegó con una orden («llévame a…») no se anuncia la pantalla: la
+  /// respuesta a la orden ya dice qué está pasando.
+  @override
+  String? get voiceEnterMessage => widget.voiceCommand != null
+      ? null
+      : 'Navegación. Dime a dónde quieres ir; por ejemplo: llévame a la '
+            'biblioteca.';
+
+  @override
+  Future<bool> handleVoiceCommand(VoiceCommand command) async {
+    final voice = voiceAssistant;
+    if (voice == null) return false;
+    switch (command.intent) {
+      case VoiceIntent.navigateTo:
+        await _voiceSearch(voice, command.place!);
+      case VoiceIntent.startNavigation:
+        if (_coordinator.isNavigating) {
+          await voice.say('La navegación ya está activa.');
+        } else if (_coordinator.destination == null) {
+          await voice.say('Primero dime a dónde quieres ir.');
+        } else {
+          await _voiceStart(voice);
+        }
+      case VoiceIntent.stopNavigation:
+        if (_coordinator.isNavigating) {
+          // El estado cambia al instante; se confirma mientras se cierra el GPS.
+          final stopping = _coordinator.stopNavigation();
+          await voice.say('Navegación detenida.');
+          await stopping;
+        } else {
+          await voice.say('No hay una navegación activa.');
+        }
+      case VoiceIntent.remaining:
+        await voice.say(_remainingSpeech());
+      case VoiceIntent.whereAmI:
+        await _voiceWhereAmI(voice);
+      case VoiceIntent.repeat when _coordinator.isNavigating:
+        _voice.repeat();
+      case VoiceIntent.muteGuidance:
+        setState(() => _voice.setEnabled(false));
+        await voice.say(
+          'Indicaciones silenciadas. Di activar voz para volver a '
+          'escucharlas.',
+        );
+      case VoiceIntent.unmuteGuidance:
+        setState(() => _voice.setEnabled(true));
+        await voice.say('Indicaciones activadas.');
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  /// Ubica a la persona (y la muestra en el mapa) y dice la dirección.
+  Future<void> _voiceWhereAmI(VoiceAssistant voice) async {
+    if (!_coordinator.isNavigating) {
+      final locating = _activateLocation();
+      await voice.say('Un momento, busco tu ubicación.');
+      await locating;
+      // Si ya se estaba ubicando (al abrir la pantalla), se espera a que acabe.
+      for (var i = 0; i < 150 && _checkingGps && mounted; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (!mounted) return;
+    }
+    final location = _coordinator.location;
+    if (location == null || !location.available) {
+      await voice.say(switch (_locationPanelState) {
+        LocationPanelState.serviceDisabled ||
+        LocationPanelState.serviceActivationDeclined =>
+          'La ubicación del teléfono está apagada. Actívala para que pueda '
+              'decirte dónde estás.',
+        LocationPanelState.permissionDenied ||
+        LocationPanelState.permissionDeniedForever =>
+          'NAVI-EYES no tiene permiso de ubicación. Actívalo en los ajustes del '
+              'teléfono.',
+        _ =>
+          'No pude obtener tu ubicación. Intenta de nuevo en un lugar abierto.',
+      });
+      return;
+    }
+    final where = await describePosition(
+      location,
+      widget.geocoder ?? GoogleReverseGeocoder(),
+    );
+    if (!mounted) return;
+    await voice.say(
+      _coordinator.isNavigating
+          ? where
+          : '$where Te muestro en el mapa. ¿A dónde quieres ir?',
+    );
+  }
+
+  /// Busca el lugar y ofrece los resultados uno por uno.
+  Future<void> _voiceSearch(VoiceAssistant voice, String place) async {
+    if (_searching || _selecting) {
+      await voice.say('Espera un momento, todavía estoy buscando.');
+      return;
+    }
+    _searchController.text = place;
+    final searching = _search();
+    await voice.say('Buscando $place.');
+    await searching;
+    if (!mounted) return;
+    if (_searchFailed) {
+      await voice.say(
+        _searchStatus ?? 'No pude buscar. Comprueba tu conexión a Internet.',
+      );
+    } else if (_results.isEmpty) {
+      await voice.say(
+        'No encontré $place. Intenta con otro nombre, o agrega la ciudad.',
+      );
+    } else {
+      await _voiceOffer(voice, List.of(_results), 0);
+    }
+  }
+
+  Future<void> _voiceOffer(
+    VoiceAssistant voice,
+    List<PlaceSearchResult> results,
+    int index,
+  ) async {
+    final result = results[index];
+    final location = _coordinator.location;
+    final distance = location?.available == true
+        ? geographicDistanceMeters(
+            GeoPoint(location!.latitude!, location.longitude!),
+            GeoPoint(result.latitude, result.longitude),
+          )
+        : null;
+    final more = index + 1 < results.length;
+    final where = [
+      index == 0 ? 'Encontré ${result.displayName}' : result.displayName,
+      if (result.context case final context?) spokenAddress(context),
+      if (distance != null) 'a ${spokenDistance(distance)}',
+    ].join(', ');
+    await voice.ask(
+      '${index == 0 ? '' : 'Opción ${index + 1}: '}$where. ¿Quieres ir? '
+      'Di sí, no${more ? ', o siguiente' : ''}.',
+      (reply) async {
+        switch (reply.intent) {
+          case VoiceIntent.yes:
+            await _voiceGo(voice, result);
+          case VoiceIntent.next:
+            if (more) {
+              await _voiceOffer(voice, results, index + 1);
+            } else {
+              await voice.say(
+                'No hay más opciones. Di llévame a, con otro nombre o con la '
+                'ciudad.',
+              );
+            }
+          case VoiceIntent.choose:
+            final chosen = reply.index! - 1;
+            if (chosen < results.length) {
+              await _voiceGo(voice, results[chosen]);
+            } else {
+              await voice.say(
+                'Esa opción no existe. Encontré ${results.length}.',
+              );
+            }
+          case VoiceIntent.no || VoiceIntent.cancel:
+            await voice.say(
+              'De acuerdo, no iremos allí. Cuando quieras, dime otro lugar.',
+            );
+          default:
+            // No era una respuesta («llévame a otro sitio»): orden normal.
+            return false;
+        }
+        return true;
+      },
+    );
+  }
+
+  /// Confirma el destino, calcula la ruta e inicia la navegación. Al iniciar,
+  /// las indicaciones dicen el destino, la distancia y el primer paso.
+  Future<void> _voiceGo(VoiceAssistant voice, PlaceSearchResult result) async {
+    final selecting = _selectPlace(result);
+    await voice.say('Calculando la ruta a ${result.displayName}.');
+    await selecting;
+    if (!mounted) return;
+    await _voiceStart(voice);
+  }
+
+  Future<void> _voiceStart(VoiceAssistant voice) async {
+    if (_coordinator.route == null) await _coordinator.requestRoute();
+    if (!mounted) return;
+    if (_coordinator.route == null) {
+      await voice.say(_routeFailureSpeech());
+      return;
+    }
+    await _coordinator.startNavigation();
+    if (!mounted || _coordinator.isNavigating) return;
+    await voice.say(
+      'No pude iniciar el seguimiento GPS. Revisa que la ubicación del '
+      'teléfono esté activada.',
+    );
+  }
+
+  String _routeFailureSpeech() => switch (_coordinator.observation.state) {
+    NavigationServiceState.permissionDenied =>
+      'Necesito permiso de ubicación para calcular la ruta. Actívalo en los '
+          'ajustes del teléfono.',
+    NavigationServiceState.locationServicesDisabled =>
+      'La ubicación del teléfono está apagada. Actívala y vuelve a intentarlo.',
+    NavigationServiceState.locationUnavailable =>
+      'Todavía no tengo una ubicación precisa. Intenta en un lugar abierto.',
+    _ =>
+      'No pude obtener la ruta. Comprueba tu conexión a Internet e intenta '
+          'de nuevo.',
+  };
+
+  String _remainingSpeech() {
+    final route = _coordinator.route;
+    if (route == null) {
+      return 'Todavía no hay una ruta. Dime a dónde quieres ir.';
+    }
+    final observation = _coordinator.observation;
+    final distance =
+        observation.distanceRemainingMeters ?? route.distanceMeters;
+    final duration = observation.durationRemaining ?? route.duration;
+    final summary =
+        'Faltan ${spokenDistance(distance)}, unos ${spokenDuration(duration)}, '
+        'hasta ${route.destination.name}.';
+    return _coordinator.isNavigating
+        ? summary
+        : '$summary La navegación no ha empezado. Di iniciar navegación.';
+  }
 
   // ---------------------------------------------------------------------------
   // Ubicación
@@ -841,20 +1110,26 @@ class _NavigationScreenState extends State<NavigationScreen>
         observation.routeDeviationMeters != null &&
         observation.routeDeviationMeters! >
             _coordinator.deviationThresholdMeters;
+    // Inicio, desviación y recálculo ya los dice la voz; los avisos de GPS y
+    // permisos no, así que esos siguen siendo región viva.
+    final announcedByVoice = _voice.enabled;
     if (_coordinator.isRouteRequestInProgress) {
-      return const StatusLine(
+      return StatusLine(
         tone: StatusTone.loading,
         text: 'Recalculando la ruta…',
+        liveRegion: !announcedByVoice,
       );
     }
     return switch (observation.state) {
-      NavigationServiceState.navigating when deviation => const StatusLine(
+      NavigationServiceState.navigating when deviation => StatusLine(
         tone: StatusTone.warning,
         text: 'Posible desviación de la ruta.',
+        liveRegion: !announcedByVoice,
       ),
       NavigationServiceState.navigating => StatusLine(
         tone: StatusTone.success,
         text: _stateLabel(observation.state),
+        liveRegion: !announcedByVoice,
       ),
       NavigationServiceState.locationServicesDisabled => const StatusLine(
         tone: StatusTone.warning,

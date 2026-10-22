@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import '../../models/navigation_observation.dart';
@@ -34,28 +36,15 @@ class TtsSpeaker implements Speaker {
           break;
         }
       }
+      // Solo el idioma: el motor usa su voz instalada para ese idioma. Forzar
+      // una voz concreta de la lista podía elegir una no descargada o de otro
+      // país, que en algunos teléfonos lee raro (incluso letra por letra).
       await _tts.setLanguage(chosen);
-      // Prefiere una voz española local si existe (sin red).
-      final voices = await _tts.getVoices;
-      if (voices is List) {
-        final spanish = voices
-            .whereType<Map<Object?, Object?>>()
-            .where((v) => '${v['locale']}'.toLowerCase().startsWith('es'))
-            .toList();
-        if (spanish.isNotEmpty) {
-          final voice = spanish.firstWhere(
-            (v) => '${v['locale']}'.toLowerCase() == chosen.toLowerCase(),
-            orElse: () => spanish.first,
-          );
-          await _tts.setVoice({
-            'name': '${voice['name']}',
-            'locale': '${voice['locale']}',
-          });
-        }
-      }
       await _tts.setSpeechRate(0.5);
       await _tts.setPitch(1.0);
       await _tts.setVolume(1.0);
+      // [speak] termina cuando acaba la frase (lo usa el indicador de voz).
+      await _tts.awaitSpeakCompletion(true);
     } on Object {
       /* Sin motor de voz: las indicaciones siguen en pantalla y TalkBack. */
     }
@@ -84,6 +73,66 @@ class TtsSpeaker implements Speaker {
   Future<void> dispose() => stop();
 }
 
+/// Envía las indicaciones a TalkBack como anuncio de accesibilidad: se leen
+/// con la voz y velocidad que el usuario configuró en el lector de pantalla.
+class ScreenReaderSpeaker implements Speaker {
+  @override
+  Future<void> speak(String text) async {
+    final view = PlatformDispatcher.instance.implicitView;
+    if (view == null) return;
+    await SemanticsService.sendAnnouncement(view, text, TextDirection.ltr);
+  }
+
+  /// Un anuncio ya enviado no se puede cortar; TalkBack lo termina.
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> dispose() async {}
+}
+
+/// Una sola voz para las indicaciones: con TalkBack activo habla a través de
+/// él ([ScreenReaderSpeaker]); sin TalkBack usa el TTS ([TtsSpeaker]). Así
+/// nunca suenan dos voces a la vez. Se consulta en cada mensaje, por lo que
+/// activar o desactivar TalkBack durante la navegación también funciona.
+class AdaptiveSpeaker implements Speaker {
+  AdaptiveSpeaker({
+    Speaker? tts,
+    Speaker? screenReader,
+    bool Function()? screenReaderActive,
+  }) : _tts = tts ?? TtsSpeaker(),
+       _screenReader = screenReader ?? ScreenReaderSpeaker(),
+       _screenReaderActive = screenReaderActive ?? isScreenReaderActive;
+
+  final Speaker _tts;
+  final Speaker _screenReader;
+  final bool Function() _screenReaderActive;
+
+  @override
+  Future<void> speak(String text) async {
+    if (_screenReaderActive()) {
+      // Si el TTS estaba hablando cuando se activó TalkBack, se calla.
+      await _tts.stop();
+      await _screenReader.speak(text);
+    } else {
+      await _tts.speak(text);
+    }
+  }
+
+  @override
+  Future<void> stop() => _tts.stop();
+
+  @override
+  Future<void> dispose() async {
+    await _tts.dispose();
+    await _screenReader.dispose();
+  }
+}
+
+/// `true` si TalkBack (u otro lector de pantalla) está activo.
+bool isScreenReaderActive() =>
+    PlatformDispatcher.instance.accessibilityFeatures.accessibleNavigation;
+
 /// Indicaciones habladas durante la navegación.
 ///
 /// Observa el [NavigationCoordinator] sin modificarlo. Avanza por los pasos
@@ -99,7 +148,7 @@ class VoiceGuidance {
     required this.coordinator,
     Speaker? speaker,
     DateTime Function()? now,
-  }) : _speaker = speaker ?? TtsSpeaker(),
+  }) : _speaker = speaker ?? AdaptiveSpeaker(),
        _now = now ?? DateTime.now {
     coordinator.addListener(_onChanged);
   }
@@ -306,15 +355,23 @@ String spokenInstruction(String instruction) {
   var text = instruction.trim();
   const words = <String, String>{
     r'Cra\.?': 'carrera',
+    r'Crr\.?': 'carrera',
+    r'Kra\.?': 'carrera',
     r'Kr\.?': 'carrera',
+    r'Cr\.?': 'carrera',
     r'Cl\.?': 'calle',
+    r'Cll\.?': 'calle',
     r'Clle\.?': 'calle',
     r'Ak\.?': 'avenida carrera',
     r'Ac\.?': 'avenida calle',
     r'Av\.?': 'avenida',
     r'Dg\.?': 'diagonal',
+    r'Diag\.?': 'diagonal',
     r'Tv\.?': 'transversal',
     r'Trv\.?': 'transversal',
+    r'Tr\.?': 'transversal',
+    r'Transv\.?': 'transversal',
+    r'Mz\.?': 'manzana',
   };
   words.forEach((pattern, replacement) {
     text = text.replaceAllMapped(
@@ -322,11 +379,64 @@ String spokenInstruction(String instruction) {
       (_) => replacement,
     );
   });
+  // «N° 12», «No. 12»: solo delante de un número (si no, «No» es la palabra).
+  text = text.replaceAll(
+    RegExp(r'\bN(?:[°º]|o\.)\s*(?=\d)', caseSensitive: false),
+    'número ',
+  );
   // «24b» → «24 B» para que no se lea como una palabra.
   text = text.replaceAllMapped(
     RegExp(r'\b(\d+)([a-zA-Z])\b'),
     (m) => '${m[1]} ${m[2]!.toUpperCase()}',
   );
-  text = text.replaceAll('#', 'número ');
-  return text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return speakable(text);
+}
+
+/// Arreglos de pronunciación para todo lo que se dice en voz alta:
+/// - «NAVI-EYES» con guion se leía a medias en inglés: se dice «Navi»;
+/// - «24-10» se leía «24 menos 10»: en Colombia se dice «24 10»;
+/// - «#» es «número» y los saltos de línea de Google son pausas.
+String speakable(String text) => text
+    .replaceAll(RegExp(r'NAVI[- ]?EYES', caseSensitive: false), 'Navi')
+    .replaceAll(RegExp(r'\s*\n+\s*'), '. ')
+    .replaceAllMapped(RegExp(r'(\d)\s*-\s*(\d)'), (m) => '${m[1]} ${m[2]}')
+    .replaceAll('#', ' número ')
+    // Unidades pegadas a un número («1,2 km», «150 m», «5 min»): si no, la
+    // voz las deletrea («ka eme»).
+    .replaceAllMapped(
+      RegExp(r'(\d+(?:[.,]\d+)?)\s*km\b', caseSensitive: false),
+      (m) => '${m[1]} ${m[1] == '1' ? 'kilómetro' : 'kilómetros'}',
+    )
+    // «Km 5 vía al Llano»: el mojón de una carretera.
+    .replaceAll(RegExp(r'\bkm\.?\s*(?=\d)', caseSensitive: false), 'kilómetro ')
+    .replaceAllMapped(
+      RegExp(r'(\d+(?:[.,]\d+)?)\s*m\b'),
+      (m) => '${m[1]} ${m[1] == '1' ? 'metro' : 'metros'}',
+    )
+    .replaceAllMapped(
+      RegExp(r'(\d+)\s*min\b', caseSensitive: false),
+      (m) => '${m[1]} ${m[1] == '1' ? 'minuto' : 'minutos'}',
+    )
+    .replaceAll(RegExp(r'\baprox\.', caseSensitive: false), 'aproximadamente')
+    .replaceAll(RegExp(r'\.\s*\.'), '.')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+/// «Cl. 15 #24-10, Villavicencio» → «calle 15 número 24 10, Villavicencio».
+String spokenAddress(String address) =>
+    address.split(',').map(spokenInstruction).join(', ');
+
+/// Precisión del GPS dicha en voz alta.
+String spokenAccuracy(double meters) =>
+    meters < 10 ? '${meters.round()} metros' : spokenDistance(meters);
+
+/// «5 minutos», «1 minuto», «1 hora y 10 minutos».
+String spokenDuration(Duration duration) {
+  final minutes = (duration.inSeconds / 60).round().clamp(1, 1 << 30);
+  if (minutes < 60) return minutes == 1 ? '1 minuto' : '$minutes minutos';
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  final h = hours == 1 ? '1 hora' : '$hours horas';
+  if (rest == 0) return h;
+  return '$h y ${rest == 1 ? '1 minuto' : '$rest minutos'}';
 }

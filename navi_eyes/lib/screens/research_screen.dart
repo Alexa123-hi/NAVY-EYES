@@ -7,6 +7,8 @@ import 'camera_preview_screen.dart';
 import 'navigation_screen.dart';
 import 'research_annotation_screen.dart';
 
+import '../widgets/voice_screen.dart';
+
 class ResearchScreen extends StatefulWidget {
   const ResearchScreen({super.key, this.store});
   final ResearchStore? store;
@@ -166,7 +168,14 @@ class _ResearchScreenState extends State<ResearchScreen>
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) => VoiceScreenArea(
+    name: 'Modo investigación',
+    help:
+        'Es una herramienta de investigación. Para salir, usa el botón atrás.',
+    child: _content(context),
+  );
+
+  Widget _content(BuildContext context) => PopScope(
     canPop: _leaving,
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) unawaited(_leave());

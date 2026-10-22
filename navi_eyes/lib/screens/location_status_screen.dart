@@ -5,6 +5,8 @@ import '../services/location/location_service_activator.dart';
 import '../services/location/location_settings_service.dart';
 import '../widgets/location_status_panel.dart';
 
+import '../widgets/voice_screen.dart';
+
 /// «Estado de ubicación»: comprueba y activa el acceso a ubicación sin leer
 /// ni transmitir posiciones. Ajustes solo aparece como fallback.
 class LocationStatusScreen extends StatefulWidget {
@@ -106,7 +108,14 @@ class _LocationStatusScreenState extends State<LocationStatusScreen>
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => VoiceScreenArea(
+    name: 'Estado de ubicación',
+    help:
+        'Aquí ves si la ubicación está activa. Para saber dónde estás, di: dónde estoy. Para salir, di volver.',
+    child: _content(context),
+  );
+
+  Widget _content(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Estado de ubicación')),
     body: SafeArea(
       child: LayoutBuilder(

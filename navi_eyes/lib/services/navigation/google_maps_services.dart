@@ -400,3 +400,42 @@ Duration _googleDuration(Object? raw) {
   }
   return Duration(milliseconds: (seconds * 1000).round());
 }
+
+/// Dirección aproximada de un punto (Geocoding API, búsqueda inversa), para
+/// responder «¿dónde estoy?».
+class GoogleReverseGeocoder {
+  GoogleReverseGeocoder({String? apiKey, GoogleGet? get})
+    : _apiKey = apiKey ?? GoogleMapsConfig.geocodingApiKey,
+      _get = get ?? _httpGet;
+
+  final String _apiKey;
+  final GoogleGet _get;
+
+  bool get isConfigured => _apiKey.isNotEmpty;
+
+  /// `null` si Google no conoce una dirección para ese punto.
+  Future<String?> addressAt(GeoPoint point) async {
+    final uri = Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
+      'latlng': '${point.latitude},${point.longitude}',
+      'language': 'es',
+      'key': _apiKey,
+    });
+    final response = await _get(
+      uri,
+      GoogleMapsConfig.headers(_apiKey),
+    ).timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw HttpException('Geocoding respondió ${response.statusCode}.');
+    }
+    final root = jsonDecode(response.body) as Map<String, dynamic>;
+    final status = root['status'] as String?;
+    if (status == 'ZERO_RESULTS') return null;
+    if (status != 'OK') throw FormatException('Estado $status.');
+    final results = root['results'] as List<dynamic>;
+    if (results.isEmpty) return null;
+    final address =
+        (results.first as Map<String, dynamic>)['formatted_address'] as String?;
+    // El país sobra al decirlo en voz alta.
+    return address?.replaceFirst(RegExp(r',\s*Colombia$'), '');
+  }
+}

@@ -20,7 +20,9 @@ import '../services/fusion/fusion_trace_collector.dart';
 import '../services/depth/depth_analysis_service.dart';
 import '../services/segmentation/segmentation_analysis_service.dart';
 import '../theme/app_theme.dart';
+import '../services/voice/voice_commands.dart';
 import '../widgets/navi_components.dart';
+import '../widgets/voice_screen.dart';
 
 class CameraPreviewScreen extends StatefulWidget {
   const CameraPreviewScreen({super.key, this.fusionTrace});
@@ -33,7 +35,27 @@ class CameraPreviewScreen extends StatefulWidget {
 }
 
 class _CameraPreviewScreenState extends State<CameraPreviewScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, VoiceScreen<CameraPreviewScreen> {
+  @override
+  String get voiceScreenName => 'Explorar entorno';
+
+  @override
+  String get voiceScreenHelp =>
+      'Estás en explorar entorno, con la cámara. Apunta el teléfono hacia el '
+      'frente y di: qué hay frente a mí. Para salir, di volver.';
+
+  @override
+  String get voiceEnterMessage =>
+      'Cámara abierta. Apunta el teléfono hacia el frente y di: qué hay '
+      'frente a mí.';
+
+  @override
+  Future<bool> handleVoiceCommand(VoiceCommand command) async {
+    if (command.intent != VoiceIntent.describe) return false;
+    _describeEnvironment();
+    return true;
+  }
+
   late final CameraService _cameraService;
   late final ObjectDetectionService _detectionService;
   late final AnalysisCoordinator _analysisCoordinator;
@@ -342,11 +364,17 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
     }
   }
 
-  /// Resumen textual de las detecciones reales actuales. No usa TTS: el texto
-  /// se muestra y se envía como anuncio de accesibilidad (TalkBack lo lee).
+  /// Resumen textual de las detecciones reales actuales. Se muestra y lo dice
+  /// el asistente de voz (que usa TalkBack si está activo); sin asistente, se
+  /// envía como anuncio de accesibilidad.
   void _describeEnvironment() {
     final description = describeDetections(_detectionResult.value?.objects);
     setState(() => _lastDescription = description);
+    final voice = voiceAssistant;
+    if (voice != null) {
+      unawaited(voice.say(description));
+      return;
+    }
     SemanticsService.sendAnnouncement(
       View.of(context),
       description,
@@ -575,7 +603,7 @@ class _EnvironmentPanel extends StatelessWidget {
               )
             else
               Text(
-                'Con TalkBack activo, el resumen se lee en voz alta.',
+                'El resumen se lee en voz alta. También puedes decir: qué hay frente a mí.',
                 textAlign: TextAlign.center,
                 style: textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,

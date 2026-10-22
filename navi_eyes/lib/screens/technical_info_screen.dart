@@ -3,13 +3,17 @@ import 'package:flutter/material.dart';
 
 import '../config/google_maps_config.dart';
 import '../config/detection_config.dart';
+import '../config/voice_config.dart';
 import '../models/place_search_location.dart';
 import '../services/analysis/analysis_coordinator.dart';
 import '../services/location/location_service.dart';
 import '../services/navigation/navigation_coordinator.dart';
+import '../services/voice/voice_assistant.dart';
 import '../theme/app_theme.dart';
 import '../widgets/navi_components.dart';
 import 'research_screen.dart';
+
+import '../widgets/voice_screen.dart';
 
 /// Resumen de configuración para desarrollo y evidencia académica.
 /// Solo lee constantes existentes; no modifica modelos ni servicios.
@@ -22,7 +26,13 @@ class TechnicalInfoScreen extends StatelessWidget {
   static const _searchProxy = String.fromEnvironment('NAVI_EYES_SEARCH_PROXY');
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => VoiceScreenArea(
+    name: 'Modo técnico',
+    help: 'Es información para desarrollo. Para salir, di volver.',
+    child: _content(context),
+  );
+
+  Widget _content(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Modo técnico')),
     body: SafeArea(
       child: ListView(
@@ -130,6 +140,29 @@ class TechnicalInfoScreen extends StatelessWidget {
               (
                 'Intervalo mínimo de recálculo',
                 '${defaultRouteRecalculationInterval.inSeconds} s',
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _Group(
+            title: 'Voz del asistente',
+            icon: Icons.graphic_eq_rounded,
+            rows: [
+              (
+                'Última voz usada',
+                VoiceScope.maybeOf(context)?.engineDescription ??
+                    'Sin asistente',
+              ),
+              ('Voz de Google configurada', VoiceConfig.voiceName),
+              (
+                'Gemini (entender y conversar)',
+                VoiceScope.maybeOf(context)?.brainStatus ?? 'Sin asistente',
+              ),
+              (
+                'Clave Cloud TTS',
+                VoiceConfig.cloudConfigured
+                    ? 'Configurada'
+                    : 'Falta (voz del teléfono)',
               ),
             ],
           ),

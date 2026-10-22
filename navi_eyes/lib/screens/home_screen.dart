@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/theme_controller.dart';
 import '../services/location/location_service_activator.dart';
@@ -9,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../widgets/feature_action.dart';
 import '../widgets/motion.dart';
 import '../widgets/navi_components.dart';
+import '../widgets/voice_screen.dart';
 import '../widgets/walking_logo.dart';
 import 'camera_preview_screen.dart';
 import 'location_status_screen.dart';
@@ -28,7 +30,45 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with
+        WidgetsBindingObserver,
+        SingleTickerProviderStateMixin,
+        VoiceScreen<HomeScreen> {
+  @override
+  String get voiceScreenName => 'Inicio';
+
+  @override
+  String get voiceScreenHelp =>
+      'Estás en el inicio. Puedes decir: llévame a, y el nombre del lugar; '
+      'abrir cámara; qué hay frente a mí; o dónde estoy.';
+
+  /// Inicio no se anuncia al abrir la app: la presentación de Mark se dice
+  /// solo la primera vez (ver [_welcomeOnce]); después, silencio.
+  @override
+  String? get voiceEnterMessage => null;
+
+  /// Preferencia guardada en el teléfono: ya se presentó Mark.
+  static const _welcomedKey = 'voice.welcomed';
+
+  /// La primera vez que se usa la app, Mark se presenta y explica cómo
+  /// hablarle. Las siguientes no dice nada (para eso está «ayuda»).
+  Future<void> _welcomeOnce() async {
+    final voice = voiceAssistant;
+    if (voice == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_welcomedKey) ?? false) return;
+      await prefs.setBool(_welcomedKey, true);
+    } on Object {
+      return;
+    }
+    if (!mounted) return;
+    await voice.say(
+      'Hola, soy Mark. ${voice.howToTalk} Por ejemplo: llévame a la '
+      'biblioteca, o dónde estoy. Y si necesitas ayuda, solo dime: ayuda.',
+    );
+  }
+
   late final SystemStatusService _statusService =
       widget.statusService ?? const PlatformSystemStatusService();
   late final LocationServiceActivator _locationActivator =
@@ -54,6 +94,7 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _welcomeOnce());
     _refreshStatus();
   }
 

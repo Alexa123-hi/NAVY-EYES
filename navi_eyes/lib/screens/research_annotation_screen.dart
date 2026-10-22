@@ -3,6 +3,8 @@ import '../services/fusion/fusion_timeline.dart';
 import '../services/research/research_annotation.dart';
 import '../services/research/research_store.dart';
 
+import '../widgets/voice_screen.dart';
+
 class ResearchAnnotationScreen extends StatefulWidget {
   const ResearchAnnotationScreen({
     super.key,
@@ -150,7 +152,14 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => VoiceScreenArea(
+    name: 'Anotación de investigación',
+    help:
+        'Es una herramienta de investigación. Para salir, usa el botón atrás.',
+    child: _content(context),
+  );
+
+  Widget _content(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Anotación posterior')),
     body: ListView(
       padding: const EdgeInsets.all(16),

@@ -94,6 +94,38 @@ void main() {
     expect(speaker.said.single, startsWith('Dirígete al oeste'));
   });
 
+  group('una sola voz con TalkBack', () {
+    test('sin TalkBack habla el TTS', () async {
+      final tts = _Speaker();
+      final reader = _Speaker();
+      final speaker = AdaptiveSpeaker(
+        tts: tts,
+        screenReader: reader,
+        screenReaderActive: () => false,
+      );
+      await speaker.speak('Gira a la izquierda');
+      expect(tts.said, ['Gira a la izquierda']);
+      expect(reader.said, isEmpty);
+    });
+
+    test('con TalkBack habla solo TalkBack y calla el TTS', () async {
+      var talkBack = false;
+      final tts = _Speaker();
+      final reader = _Speaker();
+      final speaker = AdaptiveSpeaker(
+        tts: tts,
+        screenReader: reader,
+        screenReaderActive: () => talkBack,
+      );
+      await speaker.speak('Iniciando navegación');
+      talkBack = true; // Se activa a mitad de la ruta.
+      await speaker.speak('Gira a la izquierda');
+      expect(tts.said, ['Iniciando navegación']);
+      expect(tts.stops, 1);
+      expect(reader.said, ['Gira a la izquierda']);
+    });
+  });
+
   group('texto hablado', () {
     test('expande abreviaturas de direcciones', () {
       expect(
@@ -108,6 +140,31 @@ void main() {
         spokenInstruction('Continúa por Dg. 23'),
         'Continúa por diagonal 23',
       );
+    });
+
+    test('pronuncia bien direcciones, el nombre y saltos de línea', () {
+      expect(
+        spokenAddress('Cll 15 #24-10, Villavicencio, Meta'),
+        'calle 15 número 24 10, Villavicencio, Meta',
+      );
+      expect(
+        spokenInstruction(
+          'Gira a la derecha en Kra. 33A\nEl destino está a la izquierda',
+        ),
+        'Gira a la derecha en carrera 33 A. El destino está a la izquierda',
+      );
+      expect(
+        speakable('NAVI-EYES no tiene permiso.'),
+        'Navi no tiene permiso.',
+      );
+      expect(speakable('Mz 4 casa 12-3'), 'Mz 4 casa 12 3');
+      expect(
+        speakable('Continúa 1,2 km y luego 150 m. Faltan 5 min.'),
+        'Continúa 1,2 kilómetros y luego 150 metros. Faltan 5 minutos.',
+      );
+      expect(speakable('Km 5 vía al Llano'), 'kilómetro 5 vía al Llano');
+      expect(speakable('No hay ruta.'), 'No hay ruta.');
+      expect(spokenInstruction('Mz 4 casa 12'), 'manzana 4 casa 12');
     });
 
     test('redondea distancias como se dirían', () {

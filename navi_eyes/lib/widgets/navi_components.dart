@@ -125,11 +125,15 @@ class StatusLine extends StatelessWidget {
     required this.tone,
     required this.text,
     this.trailing,
+    this.liveRegion = true,
   });
 
   final StatusTone tone;
   final String text;
   final Widget? trailing;
+
+  /// `false` cuando otro canal (la voz de navegación) ya anuncia el cambio.
+  final bool liveRegion;
 
   @override
   Widget build(BuildContext context) {
@@ -156,7 +160,7 @@ class StatusLine extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
           child: Semantics(
-            liveRegion: true,
+            liveRegion: liveRegion,
             child: Text(
               text,
               style: Theme.of(context).textTheme.titleSmall?.copyWith(

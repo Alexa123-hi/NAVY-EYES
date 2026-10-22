@@ -25,6 +25,7 @@ private const val OUTPUT_ELEMENTS = 1 * 84 * 8400
 class MainActivity : FlutterActivity() {
     private val depthRunner by lazy { DepthLiteRtRunner(assets) }
     private val segmentationRunner by lazy { SegmentationLiteRtRunner(assets) }
+    private val beepMuter by lazy { RecognizerBeepMuter(applicationContext) }
     private val executor = Executors.newSingleThreadExecutor { task ->
         Thread(task, "NAVI-EYES-LiteRT").apply { priority = Thread.NORM_PRIORITY }
     }
@@ -50,6 +51,18 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler(::handleMethodCall)
         depthRunner.register(flutterEngine.dartExecutor.binaryMessenger)
         segmentationRunner.register(flutterEngine.dartExecutor.binaryMessenger)
+        beepMuter.register(flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    // Al salir de la app nunca se dejan volúmenes silenciados.
+    override fun onPause() {
+        beepMuter.restore()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        beepMuter.restore()
+        super.onDestroy()
     }
 
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
