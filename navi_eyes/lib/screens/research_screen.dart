@@ -374,7 +374,10 @@ class _ResearchCameraState extends State<_ResearchCamera> {
         child: Column(
           children: [
             Expanded(
-              child: CameraPreviewScreen(fusionTrace: widget.controller.trace),
+              child: CameraPreviewScreen(
+                fusionTrace: widget.controller.trace,
+                hazardTrace: widget.controller,
+              ),
             ),
             ResearchCaptureControls(
               controller: widget.controller,

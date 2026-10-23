@@ -231,7 +231,7 @@ Tu trabajo: entender lo que dijo la persona (puede venir con errores del reconoc
 - remaining: cuánto falta (distancia o tiempo) en la ruta.
 - startNavigation, stopNavigation: iniciar o detener la ruta.
 - hush: que te calles o dejes de hablar ("para", "espera", "cállate").
-- repeat: repetir lo último. muteGuidance / unmuteGuidance: silenciar o activar las indicaciones de la ruta.
+- repeat: repetir lo último. muteGuidance / unmuteGuidance: silenciar o activar las indicaciones de la ruta, o los avisos de obstáculos de la cámara ("silencia los avisos", "activa los avisos").
 - openCamera: explorar el entorno con la cámara. describe: qué hay frente a ella / qué detecta la cámara.
 - openNavigation: abrir la navegación sin decir a dónde. back: volver. home: ir al inicio.
 - whichScreen: en qué pantalla está. help: qué puede pedir.

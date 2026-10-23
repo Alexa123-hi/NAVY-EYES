@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../models/depth_observation.dart';
+import 'depth_grid.dart';
 
 class DepthSummaryValues {
   const DepthSummaryValues({
@@ -143,8 +144,14 @@ DepthObservation observationFromDepthMap({
   Duration preprocessTime = Duration.zero,
   Duration inferenceTime = Duration.zero,
   Duration totalTime = Duration.zero,
+  int? sourceWidth,
+  int? sourceHeight,
 }) {
   final watch = Stopwatch()..start();
+  // Con dimensiones de fuente se adjunta el mapa reducido, como en producción.
+  final reduced = sourceWidth == null || sourceHeight == null
+      ? null
+      : downsampleDepthMap(values, width: width, height: height);
   final summary = summarizeRelativeDepth(values, width: width, height: height);
   watch.stop();
   return DepthObservation(
@@ -164,5 +171,14 @@ DepthObservation observationFromDepthMap({
     inferenceTime: inferenceTime,
     summaryTime: watch.elapsed,
     totalTime: totalTime,
+    grid: reduced == null
+        ? null
+        : DepthGrid(
+            width: reduced.width,
+            height: reduced.height,
+            values: reduced.values,
+            sourceWidth: sourceWidth!,
+            sourceHeight: sourceHeight!,
+          ),
   );
 }

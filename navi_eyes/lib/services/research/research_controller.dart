@@ -5,6 +5,9 @@ import '../fusion/fusion_feature_extractor.dart';
 import '../fusion/fusion_record.dart';
 import '../fusion/fusion_timeline.dart';
 import '../fusion/fusion_trace_collector.dart';
+import '../hazard/hazard_scorer.dart';
+import '../hazard/hazard_trace.dart';
+import '../mobility/mobility_perception.dart';
 import 'research_annotation.dart';
 import 'research_provenance.dart';
 import 'research_store.dart';
@@ -21,7 +24,7 @@ enum ResearchCaptureState {
   closed,
 }
 
-class ResearchController extends ChangeNotifier {
+class ResearchController extends ChangeNotifier implements HazardTraceSink {
   ResearchController(
     this.store, {
     FusionClock Function()? clockFactory,
@@ -43,6 +46,17 @@ class ResearchController extends ChangeNotifier {
   int? _startedUs, _lastSampleUs;
   int _sequence = 0;
   String? errorCode;
+
+  // Registro F4 (`hazard_trace.jsonl`). Independiente de la captura de fusión:
+  // sus fallos se anotan en `hazard_closure.json` y nunca detienen la captura.
+  HazardTraceRecorder? _hazardRecorder;
+  HazardTraceFileWriter? _hazardWriter;
+  final HazardTraceSampler _hazardSampler = HazardTraceSampler();
+  int _hazardSequence = 0;
+  int hazardRejected = 0;
+  String? hazardErrorCode;
+  int get hazardWritten => _hazardRecorder?.written ?? 0;
+  int get hazardDropped => _hazardRecorder?.dropped ?? 0;
   int get written => _recorder?.written ?? 0;
   int get accepted => _recorder?.accepted ?? 0;
   int get dropped => _recorder?.dropped ?? 0;
@@ -95,6 +109,12 @@ class ResearchController extends ChangeNotifier {
       _lastSampleUs = null;
       _sequence = 0;
       errorCode = null;
+      _hazardRecorder = null;
+      _hazardWriter = null;
+      _hazardSampler.reset();
+      _hazardSequence = 0;
+      hazardRejected = 0;
+      hazardErrorCode = null;
       state = ResearchCaptureState.ready;
     } catch (_) {
       state = ResearchCaptureState.error;
@@ -132,6 +152,7 @@ class ResearchController extends ChangeNotifier {
           });
         },
       )..start(scenarioId: session!.scenarioId);
+      await _openHazardTrace();
       _startedUs = trace!.timeline.clock.nowUs;
       state = ResearchCaptureState.recording;
       if (automaticSampling) {
@@ -182,6 +203,101 @@ class ResearchController extends ChangeNotifier {
     }
   }
 
+  Future<void> _openHazardTrace() async {
+    try {
+      final writer = await HazardTraceFileWriter.open(
+        store.hazardTracePath(session!.sessionId),
+      );
+      _hazardWriter = writer;
+      _hazardRecorder = HazardTraceRecorder(writer: writer.write)
+        ..start(sessionId: session!.sessionId);
+    } catch (_) {
+      _hazardWriter = null;
+      _hazardRecorder = null;
+      hazardErrorCode = 'hazard_trace_open_failed';
+    }
+  }
+
+  /// Solo escribe con una sesión en `recording`. Un registro inválido se
+  /// cuenta como rechazado; no afecta a la captura de fusión.
+  @override
+  void recordHazardAssessments(
+    MobilitySnapshot snapshot,
+    List<HazardAssessment> assessments, {
+    FusionFrame? frame,
+    DateTime? depthTimestamp,
+    DateTime? segmentationTimestamp,
+    Duration? yoloPipeline,
+  }) {
+    final recorder = _hazardRecorder;
+    final collector = trace;
+    final current = session;
+    if (state != ResearchCaptureState.recording ||
+        recorder == null ||
+        !recorder.enabled ||
+        collector == null ||
+        current == null ||
+        (frame != null && frame.sessionId != current.sessionId)) {
+      return;
+    }
+    try {
+      final nowUs = collector.timeline.clock.nowUs;
+      final triggers = _hazardSampler.select(
+        assessments,
+        nowUs: nowUs,
+        cameraEpoch: frame?.epoch,
+      );
+      final records = buildHazardTraceRecords(
+        snapshot: snapshot,
+        assessments: assessments,
+        triggers: triggers,
+        sessionId: current.sessionId,
+        scenarioId: current.scenarioId,
+        decisionUs: nowUs,
+        timestampUtc: collector.timeline.clock.utcNow,
+        nextRecordId: () => '${current.sessionId}_h${++_hazardSequence}',
+        frame: frame,
+        depthTimestamp: depthTimestamp,
+        segmentationTimestamp: segmentationTimestamp,
+        yoloPipeline: yoloPipeline,
+      );
+      for (final record in records) {
+        recorder.tryRecord(record);
+      }
+    } catch (_) {
+      hazardRejected++;
+      hazardErrorCode ??= 'hazard_invalid_record';
+    }
+  }
+
+  Future<void> _closeHazardTrace(int stoppedUs) async {
+    final recorder = _hazardRecorder;
+    final writer = _hazardWriter;
+    try {
+      await recorder?.close();
+      await writer?.close();
+    } catch (_) {
+      hazardErrorCode ??= 'hazard_trace_close_failed';
+    }
+    if (recorder?.lastError != null) hazardErrorCode ??= 'hazard_write_failed';
+    try {
+      await store.sealHazardTrace(
+        session!,
+        startedUs: _startedUs!,
+        stoppedUs: stoppedUs,
+        accepted: recorder?.accepted ?? 0,
+        written: recorder?.written ?? 0,
+        dropped: recorder?.dropped ?? 0,
+        failed: recorder?.failed ?? 0,
+        rejected: hazardRejected,
+        healthy: recorder != null && hazardErrorCode == null,
+        errorCode: hazardErrorCode,
+      );
+    } catch (_) {
+      hazardErrorCode ??= 'hazard_seal_failed';
+    }
+  }
+
   Future<void> stop({String reason = 'operator_stop'}) {
     validateResearchId(reason);
     return _stopping ??= _stop(reason).whenComplete(() => _stopping = null);
@@ -223,6 +339,9 @@ class ResearchController extends ChangeNotifier {
       state = ResearchCaptureState.error;
       errorCode = 'capture_close_failed';
     }
+    // Después del cierre de fusión y por separado: su resultado no cambia el
+    // estado de la captura.
+    await _closeHazardTrace(stoppedUs);
     notifyListeners();
   }
 

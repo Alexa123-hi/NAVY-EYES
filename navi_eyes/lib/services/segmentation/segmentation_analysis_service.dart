@@ -136,6 +136,16 @@ class SegmentationAnalysisService implements SegmentationAnalyzer {
         microseconds: inference.bridgeRoundTripMicros,
       ),
       totalTime: rgbCopyTime + totalWatch.elapsed,
+      labelGrid: switch (inference.labelMap) {
+        final labels? => SegmentationLabelGrid(
+          width: segmentationMapWidth,
+          height: segmentationMapHeight,
+          labels: labels,
+          sourceWidth: width,
+          sourceHeight: height,
+        ),
+        null => null,
+      },
     );
     if (kDebugMode) {
       final mainClasses = observation.presentClasses.toList()

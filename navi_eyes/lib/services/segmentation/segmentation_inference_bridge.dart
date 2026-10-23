@@ -25,6 +25,7 @@ class SegmentationInferenceResult {
     this.outputTensorReadMicros = 0,
     this.kotlinToDartMicros = 0,
     this.bridgeRoundTripMicros = 0,
+    this.labelMap,
   });
 
   final Int32List classIds;
@@ -41,6 +42,10 @@ class SegmentationInferenceResult {
   final int outputTensorReadMicros;
   final int kotlinToDartMicros;
   final int bridgeRoundTripMicros;
+
+  /// Índice KEEP por píxel del mapa 128x128 (255 = otra clase). Null si el
+  /// runtime nativo no lo envía.
+  final Uint8List? labelMap;
 }
 
 class LiteRtSegmentationInferenceBridge implements SegmentationInferenceBridge {
@@ -148,6 +153,7 @@ class LiteRtSegmentationInferenceBridge implements SegmentationInferenceBridge {
                     ))
                 .clamp(0, 1 << 62),
         bridgeRoundTripMicros: roundTripWatch.elapsedMicroseconds,
+        labelMap: parseSegmentationLabelMap(response['labelMap']),
       );
     } finally {
       _running = false;
@@ -188,6 +194,29 @@ void validateSegmentationInput(Float32List input) {
   if (input.any((value) => !value.isFinite)) {
     throw StateError('Input SegFormer contiene valores no finitos.');
   }
+}
+
+/// Valida el mapa de etiquetas nativo. Ausente → null; mal formado → error,
+/// para no tratar un contrato roto como «sin segmentación».
+@visibleForTesting
+Uint8List? parseSegmentationLabelMap(Object? value) {
+  if (value == null) return null;
+  if (value is! Uint8List) {
+    throw StateError('Campo SegFormer labelMap inválido: ${value.runtimeType}');
+  }
+  if (value.length != segmentationMapWidth * segmentationMapHeight) {
+    throw StateError(
+      'labelMap SegFormer con ${value.length}; esperado '
+      '${segmentationMapWidth * segmentationMapHeight}.',
+    );
+  }
+  final labelCount = segmentationLabelNames.length;
+  for (final label in value) {
+    if (label >= labelCount && label != 0xFF) {
+      throw StateError('labelMap SegFormer con índice inválido: $label.');
+    }
+  }
+  return value;
 }
 
 List<int> _asIntList(Object? value) {

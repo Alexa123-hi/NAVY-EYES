@@ -23,6 +23,12 @@ private const val SEGMENTATION_OUTPUT_ELEMENTS =
     SEGMENTATION_OUTPUT_WIDTH * SEGMENTATION_OUTPUT_HEIGHT * SEGMENTATION_CLASS_COUNT
 private val SEGMENTATION_KEEP_IDS = intArrayOf(0, 3, 6, 11, 14, 32, 38, 53, 59, 95, 96)
 
+/** Solo para el mapa de etiquetas (mismo orden que segmentationObstacleClasses). */
+private val SEGMENTATION_OBSTACLE_IDS = intArrayOf(93, 42, 87, 4, 43, 138, 41, 111, 17, 121)
+
+/** Valor del mapa de etiquetas para píxeles cuyo argmax no es una clase KEEP. */
+private const val SEGMENTATION_UNLABELED: Byte = 0xFF.toByte()
+
 /** Runtime aislado de SegFormer. Resume el tensor en nativo antes del MethodChannel. */
 class SegmentationLiteRtRunner(private val assets: AssetManager) {
     private val executor = Executors.newSingleThreadExecutor { task ->
@@ -156,6 +162,7 @@ class SegmentationLiteRtRunner(private val assets: AssetManager) {
                         "leftCounts" to summary.left,
                         "frontCounts" to summary.front,
                         "rightCounts" to summary.right,
+                        "labelMap" to summary.labels,
                         "pixelCount" to SEGMENTATION_OUTPUT_WIDTH * SEGMENTATION_OUTPUT_HEIGHT,
                         "inferenceMicros" to inferenceMicros,
                         "argmaxSummaryMicros" to argmaxSummaryMicros,
@@ -177,11 +184,19 @@ class SegmentationLiteRtRunner(private val assets: AssetManager) {
     private fun summarize(logits: FloatArray): SegmentationCounts {
         val lookup = IntArray(SEGMENTATION_CLASS_COUNT) { -1 }
         SEGMENTATION_KEEP_IDS.forEachIndexed { index, classId -> lookup[classId] = index }
+        // El mapa de etiquetas añade obstáculos tras las KEEP; los conteos no.
+        val labelLookup = lookup.copyOf()
+        SEGMENTATION_OBSTACLE_IDS.forEachIndexed { index, classId ->
+            labelLookup[classId] = SEGMENTATION_KEEP_IDS.size + index
+        }
         val total = IntArray(SEGMENTATION_KEEP_IDS.size)
         val left = IntArray(SEGMENTATION_KEEP_IDS.size)
         val front = IntArray(SEGMENTATION_KEEP_IDS.size)
         val right = IntArray(SEGMENTATION_KEEP_IDS.size)
         val pixels = SEGMENTATION_OUTPUT_WIDTH * SEGMENTATION_OUTPUT_HEIGHT
+        // Índice de etiqueta del argmax por píxel (16 KB): permite regiones arbitrarias
+        // en Dart sin transportar los logits.
+        val labels = ByteArray(pixels) { SEGMENTATION_UNLABELED }
         for (pixel in 0 until pixels) {
             val base = pixel * SEGMENTATION_CLASS_COUNT
             var winner = 0
@@ -195,6 +210,8 @@ class SegmentationLiteRtRunner(private val assets: AssetManager) {
                     winner = classId
                 }
             }
+            val labelIndex = labelLookup[winner]
+            if (labelIndex >= 0) labels[pixel] = labelIndex.toByte()
             val keepIndex = lookup[winner]
             if (keepIndex < 0) continue
             total[keepIndex]++
@@ -205,7 +222,7 @@ class SegmentationLiteRtRunner(private val assets: AssetManager) {
                 else -> right[keepIndex]++
             }
         }
-        return SegmentationCounts(total, left, front, right)
+        return SegmentationCounts(total, left, front, right, labels)
     }
 
     private fun disposeModel(result: MethodChannel.Result) {
@@ -250,4 +267,5 @@ private data class SegmentationCounts(
     val left: IntArray,
     val front: IntArray,
     val right: IntArray,
+    val labels: ByteArray,
 )

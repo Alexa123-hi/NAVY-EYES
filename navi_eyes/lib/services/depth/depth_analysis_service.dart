@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../models/depth_observation.dart';
+import 'depth_grid.dart';
 import 'depth_inference_bridge.dart';
 import 'depth_preprocessor.dart';
 import 'depth_summary.dart';
@@ -165,6 +166,13 @@ class DepthAnalysisService implements DepthAnalyzer {
       dartOutputValidationTime: Duration(
         microseconds: inference.dartOutputValidationMicros,
       ),
+      grid: DepthGrid(
+        width: summaryWork.gridWidth,
+        height: summaryWork.gridHeight,
+        values: summaryWork.grid,
+        sourceWidth: width,
+        sourceHeight: height,
+      ),
     );
     if (kDebugMode) {
       debugPrint(
@@ -231,13 +239,25 @@ _DepthSummaryWorkResult _summarizeDepthOutput(
   ({Float32List values, int width, int height}) output,
 ) {
   final watch = Stopwatch()..start();
+  // Primero el mapa reducido: el resumen reordena el buffer con quickselect.
+  final grid = downsampleDepthMap(
+    output.values,
+    width: output.width,
+    height: output.height,
+  );
   final summary = summarizeRelativeDepth(
     output.values,
     width: output.width,
     height: output.height,
   );
   watch.stop();
-  return _DepthSummaryWorkResult(summary, watch.elapsedMicroseconds);
+  return _DepthSummaryWorkResult(
+    summary,
+    watch.elapsedMicroseconds,
+    grid.values,
+    grid.width,
+    grid.height,
+  );
 }
 
 class _DepthPreprocessWorkResult {
@@ -248,10 +268,19 @@ class _DepthPreprocessWorkResult {
 }
 
 class _DepthSummaryWorkResult {
-  const _DepthSummaryWorkResult(this.summary, this.computeMicros);
+  const _DepthSummaryWorkResult(
+    this.summary,
+    this.computeMicros,
+    this.grid,
+    this.gridWidth,
+    this.gridHeight,
+  );
 
   final DepthSummaryValues summary;
   final int computeMicros;
+  final Float32List grid;
+  final int gridWidth;
+  final int gridHeight;
 }
 
 String _milliseconds(Duration value) =>

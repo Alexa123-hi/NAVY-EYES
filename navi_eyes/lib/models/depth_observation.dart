@@ -1,3 +1,45 @@
+import 'dart:typed_data';
+
+/// Mapa reducido de inverse-depth relativa de Depth Anything V2.
+///
+/// Cubre el RGB orientado completo que entró al modelo (resize directo, sin
+/// recorte ni letterbox): la celda (x, y) corresponde al rectángulo normalizado
+/// [x/width, (x+1)/width) × [y/height, (y+1)/height) del mismo frame sobre el
+/// que YOLO normaliza sus cajas. Origen arriba-izquierda, filas consecutivas.
+/// Un valor mayor es relativamente más cercano; no son metros. Las celdas
+/// cuyo bloque contenía valores no finitos quedan en NaN (inválidas).
+class DepthGrid {
+  DepthGrid({
+    required this.width,
+    required this.height,
+    required this.values,
+    required this.sourceWidth,
+    required this.sourceHeight,
+  }) {
+    if (width <= 0 ||
+        height <= 0 ||
+        values.length != width * height ||
+        sourceWidth <= 0 ||
+        sourceHeight <= 0) {
+      throw ArgumentError(
+        'DepthGrid inválido: ${values.length} valores para ${width}x$height '
+        '(fuente ${sourceWidth}x$sourceHeight).',
+      );
+    }
+  }
+
+  final int width;
+  final int height;
+  final Float32List values;
+
+  /// Dimensiones del RGB orientado analizado; deben coincidir con el frame de
+  /// las detecciones para que las cajas normalizadas sean comparables.
+  final int sourceWidth;
+  final int sourceHeight;
+
+  double at(int x, int y) => values[y * width + x];
+}
+
 class DepthObservation {
   const DepthObservation({
     required this.timestamp,
@@ -29,6 +71,7 @@ class DepthObservation {
     this.dartInputValidationTime = Duration.zero,
     this.nativeOutputValidationTime = Duration.zero,
     this.dartOutputValidationTime = Duration.zero,
+    this.grid,
   });
 
   final DateTime timestamp;
@@ -69,4 +112,8 @@ class DepthObservation {
   final Duration dartInputValidationTime;
   final Duration nativeOutputValidationTime;
   final Duration dartOutputValidationTime;
+
+  /// Mapa reducido para consultas espaciales (proximidad por objeto). Null si
+  /// la observación no lo trae (p. ej. dobles de prueba antiguos).
+  final DepthGrid? grid;
 }

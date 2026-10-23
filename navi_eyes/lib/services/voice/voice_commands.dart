@@ -175,9 +175,17 @@ VoiceCommand parseVoiceCommand(String heard) {
       )) {
     return of(VoiceIntent.startHandsFree);
   }
+  // «Desactiva los avisos»: antes de la regla de activar, que no la confunda.
+  if (has(
+    r'\b(apaga|apagar|desactiva|desactivar|quita|quitar)\b.*'
+    r'\b(avisos|alertas)\b',
+  )) {
+    return of(VoiceIntent.muteGuidance);
+  }
   if (has(
     r'\b(activa|activar|enciende|encender|prende|prender|vuelve a '
-    r'hablar|habla de nuevo)\b.*\b(voz|indicaciones|sonido|audio)\b',
+    r'hablar|habla de nuevo)\b.*\b(voz|indicaciones|sonido|audio|avisos|'
+    r'alertas)\b',
   )) {
     return of(VoiceIntent.unmuteGuidance);
   }

@@ -15,20 +15,30 @@ import '../services/analysis/analysis_coordinator.dart';
 import '../services/camera/camera_service.dart';
 import '../services/detection/object_detection_service.dart';
 import '../services/detection/overlay_transform.dart';
+import '../services/hazard/hazard_alerts.dart';
+import '../services/hazard/hazard_scorer.dart';
+import '../services/hazard/scene_narrator.dart';
+import '../services/hazard/hazard_trace.dart';
 import '../services/location/location_settings_service.dart';
+import '../services/mobility/mobility_perception.dart';
 import '../services/fusion/fusion_trace_collector.dart';
 import '../services/depth/depth_analysis_service.dart';
 import '../services/segmentation/segmentation_analysis_service.dart';
 import '../theme/app_theme.dart';
+import '../services/voice/voice_assistant.dart';
 import '../services/voice/voice_commands.dart';
 import '../widgets/navi_components.dart';
 import '../widgets/voice_screen.dart';
 
 class CameraPreviewScreen extends StatefulWidget {
-  const CameraPreviewScreen({super.key, this.fusionTrace});
+  const CameraPreviewScreen({super.key, this.fusionTrace, this.hazardTrace});
 
   /// Optional memory-only research observer; never starts recording.
   final FusionTraceCollector? fusionTrace;
+
+  /// Registro F4 opcional del modo investigación; solo escribe mientras la
+  /// sesión graba. Null en Explorar entorno.
+  final HazardTraceSink? hazardTrace;
 
   @override
   State<CameraPreviewScreen> createState() => _CameraPreviewScreenState();
@@ -41,25 +51,123 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
 
   @override
   String get voiceScreenHelp =>
-      'Estás en explorar entorno, con la cámara. Apunta el teléfono hacia el '
-      'frente y di: qué hay frente a mí. Para salir, di volver.';
+      'Estás en explorar entorno, con la cámara. '
+      '${_alertsEnabled ? 'Te voy diciendo lo que hay delante y te aviso de '
+                'personas, vehículos, postes, escalones o la calzada en tu '
+                'camino. Para callarme, di: silencia los avisos.' : 'Los avisos están silenciados; para activarlos, di: activa los avisos.'} '
+      'Para un resumen completo, di: qué hay frente a mí. Los huecos no los '
+      'detecto: usa siempre tu bastón. Para salir, di volver.';
 
   @override
   String get voiceEnterMessage =>
-      'Cámara abierta. Apunta el teléfono hacia el frente y di: qué hay '
-      'frente a mí.';
+      'Cámara abierta. Lleva el teléfono a la altura del pecho, mirando al '
+      'frente. Te iré diciendo lo que hay delante y te avisaré de obstáculos '
+      'en tu camino.';
 
   @override
   Future<bool> handleVoiceCommand(VoiceCommand command) async {
-    if (command.intent != VoiceIntent.describe) return false;
-    _describeEnvironment();
+    switch (command.intent) {
+      case VoiceIntent.describe:
+        _describeEnvironment();
+      case VoiceIntent.muteGuidance:
+        _setAlertsEnabled(false);
+      case VoiceIntent.unmuteGuidance:
+        _setAlertsEnabled(true);
+      default:
+        return false;
+    }
     return true;
+  }
+
+  /// Avisos de peligro (F5) y narración continua de la escena. Activos por
+  /// defecto; «silencia los avisos» calla los dos.
+  bool _alertsEnabled = true;
+  String? _lastAlertText;
+  final HazardAlertManager _alerts = HazardAlertManager();
+  final SceneNarrator _narrator = SceneNarrator();
+
+  void _setAlertsEnabled(bool value) {
+    setState(() => _alertsEnabled = value);
+    _alerts.reset();
+    _narrator.reset();
+    _speak(
+      value
+          ? 'Avisos activados. Te iré diciendo lo que hay delante.'
+          : 'Avisos silenciados. Para activarlos, di: activa los avisos.',
+    );
+  }
+
+  /// La narración no interrumpe a Mark mientras habla o escucha a la persona;
+  /// los avisos de peligro sí.
+  bool get _voiceFreeForNarration {
+    final voice = voiceAssistant;
+    return voice == null ||
+        voice.activity == VoiceActivity.idle ||
+        voice.listeningInBackground;
+  }
+
+  void _runAutomaticSpeech(
+    MobilitySnapshot snapshot,
+    List<HazardAssessment> assessments,
+  ) {
+    if (!_alertsEnabled) return;
+    final alert = _alerts.evaluate(
+      snapshot: snapshot,
+      assessments: assessments,
+      now: snapshot.timestamp,
+    );
+    if (alert != null) {
+      _narrator.markSpoken(snapshot.timestamp);
+      _announceAlert(alert);
+      return;
+    }
+    if (!_voiceFreeForNarration) return;
+    final narration = _narrator.evaluate(
+      snapshot: snapshot,
+      assessments: assessments,
+      now: snapshot.timestamp,
+    );
+    if (narration != null) _speak(narration);
+  }
+
+  /// Habla por Mark; sin asistente, por el lector de pantalla.
+  void _speak(String text) {
+    final voice = voiceAssistant;
+    if (voice != null) {
+      unawaited(voice.say(text));
+      return;
+    }
+    if (!mounted) return;
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      text,
+      TextDirection.ltr,
+    );
+  }
+
+  void _announceAlert(HazardAlert alert) {
+    unawaited(
+      alert.kind == HazardAlertKind.object
+          ? HapticFeedback.heavyImpact()
+          : HapticFeedback.mediumImpact(),
+    );
+    setState(() => _lastAlertText = alert.message);
+    _speak(alert.message);
   }
 
   late final CameraService _cameraService;
   late final ObjectDetectionService _detectionService;
   late final AnalysisCoordinator _analysisCoordinator;
   final ValueNotifier<DetectionResult?> _detectionResult = ValueNotifier(null);
+
+  /// Proximidad, corredor y seguimiento (F1–F3), base de los avisos.
+  final MobilityPerception _mobility = MobilityPerception();
+  final ValueNotifier<MobilitySnapshot?> _mobilitySnapshot = ValueNotifier(
+    null,
+  );
+
+  /// Riesgo heurístico por objeto (F4); los avisos (F5) usan su nivel.
+  static const _hazardScorer = HazardScorer();
   String? _detectionError;
   String? _lastDescription;
   int _viewGeneration = 0;
@@ -155,6 +263,28 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
         }
       }
       _detectionResult.value = result;
+      final depth = _analysisCoordinator.latestDepth;
+      final segmentation = _analysisCoordinator.latestSegmentation;
+      final mobility = _mobility.update(
+        objects: result.objects,
+        frameWidth: result.frameWidth,
+        frameHeight: result.frameHeight,
+        generation: frameGeneration,
+        timestamp: DateTime.now(),
+        depth: depth,
+        segmentation: segmentation,
+      );
+      _mobilitySnapshot.value = mobility;
+      final assessments = _hazardScorer.assessSnapshot(mobility);
+      widget.hazardTrace?.recordHazardAssessments(
+        mobility,
+        assessments,
+        frame: frame,
+        depthTimestamp: depth?.timestamp,
+        segmentationTimestamp: segmentation?.timestamp,
+        yoloPipeline: result.metrics.total,
+      );
+      _runAutomaticSpeech(mobility, assessments);
       if (result.debugRgbFrame case final bytes?) {
         final size = DetectionConfig.inputSize;
         final rgba = Uint8List(size * size * 4);
@@ -245,11 +375,18 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
       _acceptDetectionResults = false;
       widget.fusionTrace?.suspendCamera();
       _viewGeneration++;
+      _mobility.reset();
+      _alerts.reset();
+      _narrator.reset();
+      _mobilitySnapshot.value = null;
       _analysisCoordinator.suspendGeneration(_viewGeneration);
       unawaited(_cameraService.suspend());
     } else if (state == AppLifecycleState.resumed) {
       _acceptDetectionResults = true;
       _viewGeneration++;
+      _mobility.reset();
+      _alerts.reset();
+      _narrator.reset();
       widget.fusionTrace?.startCamera(_viewGeneration);
       _analysisCoordinator.startGeneration(_viewGeneration);
       unawaited(_cameraService.resume());
@@ -265,6 +402,7 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
     _cameraService.removeListener(_onCameraChanged);
     _analysisCoordinator.removeListener(_onAnalysisChanged);
     _detectionResult.dispose();
+    _mobilitySnapshot.dispose();
     unawaited(_shutdown());
     super.dispose();
   }
@@ -347,6 +485,9 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
                 onDescribe: _describeEnvironment,
                 lastDescription: _lastDescription,
                 technicalDetails: _technicalDetails(),
+                alertsEnabled: _alertsEnabled,
+                onToggleAlerts: () => _setAlertsEnabled(!_alertsEnabled),
+                lastAlert: _lastAlertText,
               ),
             ),
           ],
@@ -388,6 +529,19 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
         valueListenable: _detectionResult,
         builder: (context, result, child) => Text(_metricsText(result)),
       ),
+    if (DetectionConfig.showDevelopmentOverlay) ...[
+      const SizedBox(height: 8),
+      ValueListenableBuilder<MobilitySnapshot?>(
+        valueListenable: _mobilitySnapshot,
+        builder: (context, snapshot, child) => Text(
+          [
+            mobilityTechnicalSummary(snapshot),
+            if (snapshot != null)
+              hazardTechnicalSummary(_hazardScorer.assessSnapshot(snapshot)),
+          ].join('\n'),
+        ),
+      ),
+    ],
     if (_detectionError case final error?) ...[
       const SizedBox(height: 8),
       Text('Error de detección: $error'),
@@ -523,6 +677,9 @@ class _EnvironmentPanel extends StatelessWidget {
     required this.onDescribe,
     required this.lastDescription,
     required this.technicalDetails,
+    required this.alertsEnabled,
+    required this.onToggleAlerts,
+    required this.lastAlert,
   });
 
   final ValueListenable<DetectionResult?> resultListenable;
@@ -530,6 +687,12 @@ class _EnvironmentPanel extends StatelessWidget {
   final VoidCallback onDescribe;
   final String? lastDescription;
   final List<Widget> technicalDetails;
+  final bool alertsEnabled;
+  final VoidCallback onToggleAlerts;
+
+  /// Último aviso dicho por Mark. Sin liveRegion: ya se habló y el lector de
+  /// pantalla lo repetiría.
+  final String? lastAlert;
 
   @override
   Widget build(BuildContext context) {
@@ -584,6 +747,14 @@ class _EnvironmentPanel extends StatelessWidget {
                   : _ZoneCards(objects: result.objects),
             ),
             const SizedBox(height: 12),
+            if (lastAlert case final alert? when alertsEnabled) ...[
+              StateMessageCard(
+                tone: StatusTone.warning,
+                title: 'Último aviso',
+                message: alert,
+              ),
+              const SizedBox(height: 12),
+            ],
             PrimaryActionButton(
               label: 'Describir entorno',
               icon: Icons.visibility_outlined,
@@ -609,6 +780,18 @@ class _EnvironmentPanel extends StatelessWidget {
                   color: scheme.onSurfaceVariant,
                 ),
               ),
+            const SizedBox(height: 4),
+            SecondaryActionButton(
+              label: alertsEnabled
+                  ? 'Avisos y descripción automática activados. Tocar para '
+                        'silenciar'
+                  : 'Avisos y descripción automática silenciados. Tocar para '
+                        'activar',
+              icon: alertsEnabled
+                  ? Icons.notifications_active_outlined
+                  : Icons.notifications_off_outlined,
+              onPressed: onToggleAlerts,
+            ),
             const SizedBox(height: 8),
             TechnicalSection(children: technicalDetails),
           ],

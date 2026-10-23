@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import '../fusion/fusion_record.dart';
 import '../fusion/fusion_schema.dart';
+import '../hazard/hazard_trace.dart';
 import 'research_annotation.dart';
 
 class ResearchSession {
@@ -100,6 +101,105 @@ class ResearchStore {
   }
 
   String capturePath(String id) => '${sessionDirectory(id).path}/capture.jsonl';
+
+  /// Registro F4 independiente de `capture.jsonl` (ver `hazard_trace.dart`).
+  String hazardTracePath(String id) =>
+      '${sessionDirectory(id).path}/hazard_trace.jsonl';
+  String hazardClosurePath(String id) =>
+      '${sessionDirectory(id).path}/hazard_closure.json';
+
+  /// Cierra el registro F4 con su propio SHA-256. No toca `closure.json`. Se
+  /// escribe aunque el registro no llegara a abrirse, para dejar el error.
+  Future<void> sealHazardTrace(
+    ResearchSession session, {
+    required int startedUs,
+    required int stoppedUs,
+    required int accepted,
+    required int written,
+    required int dropped,
+    required int failed,
+    required int rejected,
+    required bool healthy,
+    String? errorCode,
+  }) async {
+    if (errorCode != null) validateResearchId(errorCode);
+    final trace = File(hazardTracePath(session.sessionId));
+    final present = await trace.exists();
+    final hash = present
+        ? await Isolate.run(
+            () async => (await sha256.bind(trace.openRead()).first).toString(),
+          )
+        : null;
+    await _newJson(hazardClosurePath(session.sessionId), {
+      'schema_id': hazardTraceSchemaId,
+      'schema_version': hazardTraceSchemaVersion,
+      'scorer_version': hazardScorerVersion,
+      'scorer_config_sha256': hazardScorerConfigSha256(),
+      'session_id': session.sessionId,
+      'scenario_id': session.scenarioId,
+      'started_monotonic_us': startedUs,
+      'stopped_monotonic_us': stoppedUs,
+      'accepted': accepted,
+      'written': written,
+      'dropped': dropped,
+      'failed': failed,
+      'rejected': rejected,
+      'healthy': healthy && present,
+      'error_code': errorCode,
+      'trace_present': present,
+      'trace_sha256': hash,
+    });
+  }
+
+  /// Lee y verifica el registro F4. Null en sesiones sin registro (anteriores
+  /// a F4). Falla si está sin sellar, alterado o es inconsistente.
+  Future<List<HazardTraceRecord>?> readHazardTrace(String id) async {
+    final s = await readSession(id);
+    final trace = File(hazardTracePath(id));
+    final closureFile = File(hazardClosurePath(id));
+    if (!await closureFile.exists()) {
+      if (await trace.exists()) {
+        throw StateError('Registro F4 sin sellar; requiere revisión.');
+      }
+      return null;
+    }
+    final closure = await _json(closureFile.path);
+    if (closure['schema_id'] != hazardTraceSchemaId ||
+        closure['schema_version'] != hazardTraceSchemaVersion ||
+        closure['session_id'] != id ||
+        closure['scenario_id'] != s.scenarioId) {
+      throw const FormatException('Cierre F4 incompatible.');
+    }
+    if (closure['trace_present'] != true) return const [];
+    final hash = (await sha256.bind(trace.openRead()).first).toString();
+    if (hash != closure['trace_sha256']) {
+      throw const FormatException('SHA-256 del registro F4 discordante.');
+    }
+    final started = closure['started_monotonic_us'] as int;
+    final stopped = closure['stopped_monotonic_us'] as int;
+    final records = <HazardTraceRecord>[];
+    final ids = <String>{};
+    await for (final line
+        in trace
+            .openRead()
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())) {
+      final record = HazardTraceRecord.fromJsonLine(line);
+      if (record.sessionId != id ||
+          record.scenarioId != s.scenarioId ||
+          !ids.add(record.recordId) ||
+          record.decisionUs < started ||
+          record.decisionUs > stopped) {
+        throw const FormatException('Registro F4 inconsistente.');
+      }
+      records.add(record);
+    }
+    if (records.length != closure['written']) {
+      throw const FormatException('Conteo del registro F4 inconsistente.');
+    }
+    return List.unmodifiable(records);
+  }
+
   Future<void> createSession(ResearchSession s) async {
     final dir = sessionDirectory(s.sessionId);
     if (await dir.exists()) throw StateError('La sesión ya existe.');

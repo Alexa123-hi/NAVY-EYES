@@ -23,3 +23,25 @@ const segmentationKeepClasses = <int, String>{
   95: 'bannister',
   96: 'escalator',
 };
+
+/// Clases ADE20K que solo van al mapa de etiquetas (no al resumen KEEP ni a la
+/// fusión de 308 entradas): obstáculos y desniveles para el corredor de marcha.
+/// En `labelMap` ocupan los índices siguientes a las KEEP, en este orden.
+const segmentationObstacleClasses = <int, String>{
+  93: 'pole',
+  42: 'column',
+  87: 'streetlight',
+  4: 'tree',
+  43: 'signboard',
+  138: 'ashcan',
+  41: 'box',
+  111: 'barrel',
+  17: 'plant',
+  121: 'step',
+};
+
+/// Nombre de cada índice de `labelMap`: primero KEEP, después obstáculos.
+final segmentationLabelNames = List<String>.unmodifiable([
+  ...segmentationKeepClasses.values,
+  ...segmentationObstacleClasses.values,
+]);
