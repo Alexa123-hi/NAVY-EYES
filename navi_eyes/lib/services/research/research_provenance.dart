@@ -46,7 +46,7 @@ const researchModelVersions = <String, String>{
   'color': 'f16830644547d874a07082de72a0226bca42641203cb79f7aa365dd37e423631',
   'depth': 'e39a7ecb0453f18e54ade950d6492639d59d7f5bec05e29e811f50885ae0b007',
   'segmentation':
-      '5e1adeaa4bb01ccb5e6f71acf52744f4201990f0da62315680a088aebf32461c',
+      '129a38517dd28a2d18692da9809882161c9d39e62158badebf14e6349eaebec4',
   'navigation':
       '95234ada6b7852ced162e4cf436c226ad6edec6aa7baea8b3e434b7d7c253eeb',
 };

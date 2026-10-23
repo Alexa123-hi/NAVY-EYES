@@ -38,6 +38,17 @@ const segmentationObstacleClasses = <int, String>{
   111: 'barrel',
   17: 'plant',
   121: 'step',
+  // Muebles de interior que YOLO (COCO) no reconoce y referencias para
+  // orientarse. Al final para no mover los índices anteriores.
+  33: 'desk',
+  15: 'table',
+  10: 'cabinet',
+  35: 'wardrobe',
+  44: 'chest of drawers',
+  24: 'shelf',
+  62: 'bookcase',
+  45: 'counter',
+  8: 'windowpane',
 };
 
 /// Nombre de cada índice de `labelMap`: primero KEEP, después obstáculos.

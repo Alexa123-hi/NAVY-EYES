@@ -189,6 +189,14 @@ const obstacleClasses = {
   'box',
   'barrel',
   'plant',
+  'desk',
+  'table',
+  'cabinet',
+  'wardrobe',
+  'chest of drawers',
+  'shelf',
+  'bookcase',
+  'counter',
 };
 const verticalStructureClasses = {
   'wall',
@@ -250,26 +258,16 @@ class WalkingCorridor {
     required int generation,
     required DateTime now,
   }) {
-    final grid = segmentation?.labelGrid;
-    if (segmentation == null || !segmentation.available || grid == null) {
-      return const CorridorSemantics.invalid(
-        CorridorSemanticsStatus.unavailable,
-      );
-    }
-    if (segmentation.generation != generation) {
-      return const CorridorSemantics.invalid(
-        CorridorSemanticsStatus.otherGeneration,
-      );
-    }
-    final age = now.difference(segmentation.timestamp);
-    if (age.isNegative || age > config.maxSegmentationAge) {
-      return const CorridorSemantics.invalid(CorridorSemanticsStatus.stale);
-    }
-    if (grid.sourceWidth != frameWidth || grid.sourceHeight != frameHeight) {
-      return const CorridorSemantics.invalid(
-        CorridorSemanticsStatus.frameMismatch,
-      );
-    }
+    final rejection = checkSegmentationEvidence(
+      segmentation,
+      frameWidth: frameWidth,
+      frameHeight: frameHeight,
+      generation: generation,
+      now: now,
+      maxAge: config.maxSegmentationAge,
+    );
+    if (rejection != null) return CorridorSemantics.invalid(rejection);
+    final grid = segmentation!.labelGrid!;
     final names = segmentationLabelNames;
     final bandHeight = (1 - config.topY) / config.bandCount;
     final counts = List.generate(
@@ -322,6 +320,32 @@ class WalkingCorridor {
       unlabeledFraction: total == 0 ? null : counts[names.length] / total,
     );
   }
+}
+
+/// Motivo para no usar una observación SegFormer en este frame, o null si es
+/// utilizable (con mapa de etiquetas, de esta sesión, reciente y del mismo
+/// frame orientado).
+CorridorSemanticsStatus? checkSegmentationEvidence(
+  SegmentationObservation? segmentation, {
+  required int frameWidth,
+  required int frameHeight,
+  required int generation,
+  required DateTime now,
+  required Duration maxAge,
+}) {
+  final grid = segmentation?.labelGrid;
+  if (segmentation == null || !segmentation.available || grid == null) {
+    return CorridorSemanticsStatus.unavailable;
+  }
+  if (segmentation.generation != generation) {
+    return CorridorSemanticsStatus.otherGeneration;
+  }
+  final age = now.difference(segmentation.timestamp);
+  if (age.isNegative || age > maxAge) return CorridorSemanticsStatus.stale;
+  if (grid.sourceWidth != frameWidth || grid.sourceHeight != frameHeight) {
+    return CorridorSemanticsStatus.frameMismatch;
+  }
+  return null;
 }
 
 /// Sutherland–Hodgman: recorta un polígono convexo contra un rectángulo.

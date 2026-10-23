@@ -1,13 +1,15 @@
 import '../../localization/detection_labels_es.dart';
 import '../../models/detected_object.dart';
 import '../mobility/mobility_perception.dart';
+import '../mobility/scene_layout.dart';
 import 'hazard_scorer.dart';
 
 class SceneNarratorConfig {
   const SceneNarratorConfig({
     this.minimumInterval = const Duration(seconds: 4),
     this.repeatAfter = const Duration(seconds: 15),
-    this.maxItems = 4,
+    this.maxItemsPerZone = 3,
+    this.maxItems = 7,
     this.nearProximity = 0.6,
   });
 
@@ -17,30 +19,67 @@ class SceneNarratorConfig {
   /// Si la escena no cambia, se vuelve a contar pasado este tiempo.
   final Duration repeatAfter;
 
-  /// Grupos (clase + lado) como máximo por frase, para que sea breve.
+  /// Elementos por lado y en total, para que la frase sea breve.
+  final int maxItemsPerZone;
   final int maxItems;
 
   /// Proximidad relativa a partir de la que se añade «cerca».
   final double nearProximity;
 }
 
-/// Cuenta de forma continua lo que hay delante: «Al frente: persona cerca.
-/// A tu izquierda: 2 sillas.»
+/// Fracción mínima de un tercio de la imagen para nombrar una referencia de
+/// SegFormer. La pared solo se nombra al frente y si domina la vista.
+const narratorLandmarkFractions = <String, double>{
+  'wall': 0.45,
+  'door': 0.08,
+  'windowpane': 0.08,
+  'desk': 0.1,
+  'table': 0.1,
+  'cabinet': 0.1,
+  'wardrobe': 0.1,
+  'chest of drawers': 0.1,
+  'shelf': 0.1,
+  'bookcase': 0.1,
+  'counter': 0.1,
+  'stairs': 0.08,
+  'stairway': 0.08,
+  'step': 0.08,
+  'escalator': 0.08,
+  'railing': 0.08,
+  'column': 0.06,
+  'pole': 0.04,
+  'streetlight': 0.04,
+  'tree': 0.08,
+  'ashcan': 0.05,
+  'road': 0.25,
+};
+
+/// Cuenta de forma continua lo que hay delante: «Al frente: escritorio y
+/// computador portátil. A tu izquierda: silla y puerta.»
 ///
-/// - Solo objetos confirmados por el tracker (no lo que aparece un instante).
-/// - Omite objetos pequeños (tazas, celulares…) que no afectan a la marcha.
+/// - Objetos YOLO confirmados por el tracker, incluidos los pequeños (un
+///   portátil o un celular ayudan a orientarse), después de los grandes.
+/// - Muebles y referencias de SegFormer (escritorio, armario, puerta,
+///   ventana, escaleras, postes…) presentes en dos observaciones seguidas.
 /// - Habla cuando la escena cambia y, si no cambia, cada [repeatAfter].
-/// - Con la escena vacía calla: nunca dice que el camino está libre.
+/// - Con la escena vacía o la cámara tapada calla: nunca dice que el camino
+///   está libre.
 class SceneNarrator {
   SceneNarrator([this.config = const SceneNarratorConfig()]);
 
   final SceneNarratorConfig config;
   String? _lastSignature;
   DateTime? _lastSpoken;
+  DateTime? _lastLayoutObservation;
+  Set<String> _previousLandmarks = {};
+  Set<String> _stableLandmarks = {};
 
   void reset() {
     _lastSignature = null;
     _lastSpoken = null;
+    _lastLayoutObservation = null;
+    _previousLandmarks = {};
+    _stableLandmarks = {};
   }
 
   /// Otra frase (un aviso) acaba de sonar: la narración espera su turno.
@@ -54,85 +93,110 @@ class SceneNarrator {
     if (assessments.length != snapshot.objects.length) {
       throw ArgumentError('Evaluaciones no alineadas con el snapshot');
     }
+    _updateLandmarks(snapshot.layout);
+    if (snapshot.exposure?.isBlocked() ?? false) return null;
     final last = _lastSpoken;
     if (last != null && now.difference(last) < config.minimumInterval) {
       return null;
     }
 
-    final groups = <String, _Group>{};
+    final groups = <String, _Item>{};
     for (var i = 0; i < assessments.length; i++) {
       final a = assessments[i];
-      if (a.status != HazardStatus.evaluated ||
-          a.classGroup == HazardClassGroup.smallObject) {
-        continue;
-      }
+      if (a.status != HazardStatus.evaluated) continue;
       final object = snapshot.objects[i];
       final zone = object.object.horizontalPosition;
-      final group = groups.putIfAbsent(
-        '${object.object.label}|${zone.name}',
-        () => _Group(object.object.label, zone),
+      final name = spokenObjectName(object.object, snapshot.layout);
+      final item = groups.putIfAbsent(
+        '$name|${zone.name}',
+        () => _Item(name, zone, a.classWeight),
       );
-      group.count++;
-      group.score = (a.score ?? 0) > group.score ? (a.score ?? 0) : group.score;
+      item.count++;
       final proximity = object.proximity.proximity;
       if (object.proximity.isValid &&
           proximity != null &&
           proximity >= config.nearProximity) {
-        group.near = true;
+        item.near = true;
       }
+    }
+    for (final key in _stableLandmarks) {
+      final [name, zoneName] = key.split('|');
+      final zone = HorizontalPosition.values.byName(zoneName);
+      final spoken = spanishSegmentationLabel(name);
+      // No repetir lo que YOLO ya nombró en ese lado.
+      if (groups.containsKey('$spoken|${zone.name}')) continue;
+      groups['$spoken|${zone.name}'] = _Item(spoken, zone, 0.5)..count = 1;
     }
     if (groups.isEmpty) {
       _lastSignature = null;
       return null;
     }
 
-    final selected = groups.values.toList()
-      ..sort((a, b) {
-        final byZone = _zoneOrder(a.zone).compareTo(_zoneOrder(b.zone));
-        return byZone != 0 ? byZone : b.score.compareTo(a.score);
-      });
-    final items = selected.take(config.maxItems).toList();
+    final items = <_Item>[];
+    for (final zone in _zoneOrder) {
+      final inZone = groups.values.where((g) => g.zone == zone).toList()
+        ..sort((a, b) => b.weight.compareTo(a.weight));
+      items.addAll(inZone.take(config.maxItemsPerZone));
+    }
+    final selected = items.take(config.maxItems).toList();
     final signature = ([
-      for (final g in items) '${g.label}|${g.zone.name}|${g.count}',
+      for (final g in selected) '${g.name}|${g.zone.name}|${g.count}',
     ]..sort()).join(';');
-    final unchanged = signature == _lastSignature;
-    if (unchanged &&
+    if (signature == _lastSignature &&
         last != null &&
         now.difference(last) < config.repeatAfter) {
       return null;
     }
     _lastSignature = signature;
     _lastSpoken = now;
-    return _describeScene(items);
+    return _describe(selected);
+  }
+
+  /// Referencias presentes en la observación actual y en la anterior.
+  void _updateLandmarks(SceneLayout layout) {
+    final observedAt = layout.observedAt;
+    if (!layout.isValid || observedAt == null) {
+      _previousLandmarks = {};
+      _stableLandmarks = {};
+      _lastLayoutObservation = null;
+      return;
+    }
+    if (observedAt == _lastLayoutObservation) return;
+    _lastLayoutObservation = observedAt;
+    final current = <String>{
+      for (final zone in HorizontalPosition.values)
+        for (final entry in narratorLandmarkFractions.entries)
+          if ((entry.key != 'wall' || zone == HorizontalPosition.center) &&
+              layout.fraction(zone, entry.key) >= entry.value)
+            '${entry.key}|${zone.name}',
+    };
+    _stableLandmarks = current.intersection(_previousLandmarks);
+    _previousLandmarks = current;
   }
 }
 
-class _Group {
-  _Group(this.label, this.zone);
-  final String label;
+class _Item {
+  _Item(this.name, this.zone, this.weight);
+  final String name;
   final HorizontalPosition zone;
+  final double weight;
   int count = 0;
-  double score = 0;
   bool near = false;
 }
 
-int _zoneOrder(HorizontalPosition zone) => switch (zone) {
-  HorizontalPosition.center => 0,
-  HorizontalPosition.left => 1,
-  HorizontalPosition.right => 2,
-};
+const _zoneOrder = [
+  HorizontalPosition.center,
+  HorizontalPosition.left,
+  HorizontalPosition.right,
+];
 
-String _describeScene(List<_Group> items) {
+String _describe(List<_Item> items) {
   final sentences = <String>[];
-  for (final zone in [
-    HorizontalPosition.center,
-    HorizontalPosition.left,
-    HorizontalPosition.right,
-  ]) {
+  for (final zone in _zoneOrder) {
     final parts = [
       for (final g in items)
         if (g.zone == zone)
-          '${g.count > 1 ? '${g.count} ${_plural(spanishLabel(g.label))}' : spanishLabel(g.label).toLowerCase()}'
+          '${g.count > 1 ? '${g.count} ${_plural(g.name)}' : g.name}'
               '${g.near ? ' cerca' : ''}',
     ];
     if (parts.isEmpty) continue;

@@ -87,6 +87,44 @@ const Map<String, String> cocoLabelsEs = {
 /// Conserva la etiqueta original cuando aún no existe una traducción.
 String spanishLabel(String cocoLabel) => cocoLabelsEs[cocoLabel] ?? cocoLabel;
 
+/// Nombres hablados (en minúscula) de las clases ADE20K del mapa de etiquetas
+/// de SegFormer.
+const segmentationLabelsEs = <String, String>{
+  'wall': 'pared',
+  'floor': 'piso',
+  'road': 'calzada',
+  'sidewalk': 'andén',
+  'door': 'puerta',
+  'fence': 'reja',
+  'railing': 'baranda',
+  'stairs': 'escaleras',
+  'stairway': 'escaleras',
+  'bannister': 'pasamanos',
+  'escalator': 'escalera eléctrica',
+  'pole': 'poste',
+  'column': 'columna',
+  'streetlight': 'poste de luz',
+  'tree': 'árbol',
+  'signboard': 'letrero',
+  'ashcan': 'caneca de basura',
+  'box': 'caja',
+  'barrel': 'barril',
+  'plant': 'planta',
+  'step': 'escalón',
+  'desk': 'escritorio',
+  'table': 'mesa',
+  'cabinet': 'mueble',
+  'wardrobe': 'armario',
+  'chest of drawers': 'cómoda',
+  'shelf': 'estante',
+  'bookcase': 'estantería',
+  'counter': 'mesón',
+  'windowpane': 'ventana',
+};
+
+String spanishSegmentationLabel(String name) =>
+    segmentationLabelsEs[name] ?? name;
+
 /// Representación en español destinada únicamente a la interfaz de usuario.
 String spanishHorizontalPosition(HorizontalPosition position) =>
     switch (position) {

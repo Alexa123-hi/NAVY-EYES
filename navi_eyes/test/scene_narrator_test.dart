@@ -93,15 +93,24 @@ void main() {
     expect(text, 'Al frente: 2 camiones. A tu izquierda: 2 personas.');
   });
 
-  test('no cuenta objetos sin confirmar ni objetos pequeños', () {
+  test('no cuenta objetos sin confirmar', () {
     final narrator = SceneNarrator();
     expect(
-      _narrate(narrator, [
-        _object('person', _center, confirmed: false),
-        _object('cup', _left, trackId: 2),
-        _object('cell phone', _right, trackId: 3),
-      ], 0),
+      _narrate(narrator, [_object('person', _center, confirmed: false)], 0),
       isNull,
+    );
+  });
+
+  test('incluye objetos pequeños (portátil) después de los grandes', () {
+    final text = _narrate(SceneNarrator(), [
+      _object('laptop', _center, trackId: 1),
+      _object('person', _center.shift(const Offset(0.01, 0)), trackId: 2),
+      _object('cell phone', _right, trackId: 3),
+    ], 0);
+    expect(
+      text,
+      'Al frente: persona y computador portátil. A tu derecha: teléfono '
+      'celular.',
     );
   });
 
@@ -140,13 +149,15 @@ void main() {
     expect(_narrate(narrator, [_object('person', _center)], 4000), isNotNull);
   });
 
-  test('frase breve: como mucho 4 grupos', () {
+  test('frase breve: como mucho 3 elementos por lado', () {
     final labels = ['person', 'chair', 'dog', 'bench', 'bicycle', 'car'];
     final objects = [
       for (var i = 0; i < labels.length; i++)
         _object(labels[i], _center.shift(Offset(0, i * 0.01)), trackId: i + 1),
     ];
     final text = _narrate(SceneNarrator(), objects, 0)!;
-    expect(','.allMatches(text).length + ' y '.allMatches(text).length, 3);
+    expect(','.allMatches(text).length + ' y '.allMatches(text).length, 2);
+    // Los de mayor riesgo primero: el automóvil no se queda fuera.
+    expect(text, contains('automóvil'));
   });
 }

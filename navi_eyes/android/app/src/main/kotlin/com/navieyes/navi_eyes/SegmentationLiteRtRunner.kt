@@ -24,7 +24,8 @@ private const val SEGMENTATION_OUTPUT_ELEMENTS =
 private val SEGMENTATION_KEEP_IDS = intArrayOf(0, 3, 6, 11, 14, 32, 38, 53, 59, 95, 96)
 
 /** Solo para el mapa de etiquetas (mismo orden que segmentationObstacleClasses). */
-private val SEGMENTATION_OBSTACLE_IDS = intArrayOf(93, 42, 87, 4, 43, 138, 41, 111, 17, 121)
+private val SEGMENTATION_OBSTACLE_IDS =
+    intArrayOf(93, 42, 87, 4, 43, 138, 41, 111, 17, 121, 33, 15, 10, 35, 44, 24, 62, 45, 8)
 
 /** Valor del mapa de etiquetas para píxeles cuyo argmax no es una clase KEEP. */
 private const val SEGMENTATION_UNLABELED: Byte = 0xFF.toByte()

@@ -231,9 +231,12 @@ void main() {
 
     test('el orden del mapa es KEEP y después obstáculos', () {
       expect(segmentationLabelNames.take(11), segmentationKeepClasses.values);
+      // Los índices existentes no se mueven al añadir clases al final.
       expect(labelIndex('pole'), 11);
       expect(labelIndex('step'), 20);
-      expect(segmentationLabelNames, hasLength(21));
+      expect(labelIndex('desk'), 21);
+      expect(labelIndex('windowpane'), 29);
+      expect(segmentationLabelNames, hasLength(30));
     });
 
     test('poste en la banda cercana cuenta como obstáculo', () {

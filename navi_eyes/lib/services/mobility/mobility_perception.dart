@@ -1,8 +1,10 @@
 import '../../models/depth_observation.dart';
 import '../../models/detected_object.dart';
 import '../../models/segmentation_observation.dart';
+import 'frame_exposure.dart';
 import 'object_proximity.dart';
 import 'object_tracker.dart';
+import 'scene_layout.dart';
 import 'walking_corridor.dart';
 
 /// Una detección del frame actual con toda la información de movilidad.
@@ -20,14 +22,18 @@ class MobilityObject {
   DetectedObject get object => track.object;
 }
 
-/// Resultado de un frame YOLO. Es información para un futuro cálculo de
-/// riesgo: no contiene puntuaciones, prioridades ni alertas.
+/// Resultado de un frame YOLO: lo que alimenta el riesgo, los avisos y la
+/// narración. No contiene puntuaciones ni decide qué se dice.
 class MobilitySnapshot {
   const MobilitySnapshot({
     required this.generation,
     required this.timestamp,
     required this.objects,
     required this.corridor,
+    this.layout = const SceneLayout.invalid(
+      CorridorSemanticsStatus.unavailable,
+    ),
+    this.exposure,
   });
 
   final int generation;
@@ -38,6 +44,12 @@ class MobilitySnapshot {
 
   /// Composición segmentada del corredor (común a todo el frame).
   final CorridorSemantics corridor;
+
+  /// Qué ocupa cada tercio de la imagen completa (paredes, muebles…).
+  final SceneLayout layout;
+
+  /// Brillo y contraste del frame; null si no se pudo medir.
+  final FrameExposure? exposure;
 }
 
 /// Combina proximidad por objeto (F1), corredor (F2) y seguimiento (F3) sobre
@@ -64,6 +76,7 @@ class MobilityPerception {
     required DateTime timestamp,
     DepthObservation? depth,
     SegmentationObservation? segmentation,
+    FrameExposure? exposure,
   }) {
     final proximities = proximityEstimator.estimateAll(
       [for (final object in objects) object.boundingBox],
@@ -97,6 +110,15 @@ class MobilityPerception {
         generation: generation,
         now: timestamp,
       ),
+      layout: computeSceneLayout(
+        segmentation: segmentation,
+        frameWidth: frameWidth,
+        frameHeight: frameHeight,
+        generation: generation,
+        now: timestamp,
+        maxAge: corridor.config.maxSegmentationAge,
+      ),
+      exposure: exposure,
     );
   }
 

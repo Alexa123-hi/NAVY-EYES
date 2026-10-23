@@ -2,6 +2,7 @@ import '../../localization/detection_labels_es.dart';
 import '../../models/detected_object.dart';
 import '../mobility/mobility_perception.dart';
 import '../mobility/object_tracker.dart';
+import '../mobility/scene_layout.dart';
 import '../mobility/walking_corridor.dart';
 import 'hazard_scorer.dart';
 
@@ -19,6 +20,11 @@ class HazardAlertConfig {
     this.roadMinimumFraction = 0.35,
     this.environmentObservations = 2,
     this.veryCloseProximity = 0.8,
+    this.blockedDuration = const Duration(milliseconds: 800),
+    this.blockedCooldown = const Duration(seconds: 5),
+    this.closeSurfaceMinimumFraction = 0.7,
+    this.closeSurfaceMaximumFloor = 0.05,
+    this.closeSurfaceCooldown = const Duration(seconds: 6),
   });
 
   /// El mismo objeto no se repite antes de este tiempo.
@@ -43,7 +49,34 @@ class HazardAlertConfig {
 
   /// Proximidad relativa a partir de la que se dice «muy cerca».
   final double veryCloseProximity;
+
+  /// Tiempo seguido con la imagen negra y sin contraste antes de avisar.
+  final Duration blockedDuration;
+  final Duration blockedCooldown;
+
+  /// Una pared o mueble que cubre esta fracción del tercio central, sin
+  /// apenas suelo visible en él, está a menos de ~2 m (con el teléfono a la
+  /// altura del pecho, el borde inferior de la imagen ve el suelo a ~2 m).
+  final double closeSurfaceMinimumFraction;
+  final double closeSurfaceMaximumFloor;
+  final Duration closeSurfaceCooldown;
 }
+
+/// Superficies grandes que, si llenan la vista, indican choque inminente.
+const closeSurfaceClasses = {
+  'wall',
+  'door',
+  'fence',
+  'column',
+  'desk',
+  'table',
+  'cabinet',
+  'wardrobe',
+  'chest of drawers',
+  'shelf',
+  'bookcase',
+  'counter',
+};
 
 enum HazardAlertKind {
   /// Objeto de YOLO con nivel `danger` (persona, vehículo, silla…).
@@ -57,6 +90,12 @@ enum HazardAlertKind {
 
   /// Calzada en el camino: posible borde de andén (SegFormer).
   road,
+
+  /// La cámara no ve nada: tapada, pegada a algo o sin luz.
+  blocked,
+
+  /// Pared o mueble que llena la vista: choque inminente.
+  closeSurface,
 }
 
 /// Frase lista para que Mark la diga.
@@ -91,6 +130,9 @@ class HazardAlertManager {
   final Map<String, bool> _near = {};
   DateTime? _lastAlert;
   DateTime? _lastObservation;
+  DateTime? _lastLayoutObservation;
+  DateTime? _blockedSince;
+  DateTime? _lastBlockedAlert;
 
   /// Olvida el historial (pausa, cambio de sesión de cámara).
   void reset() {
@@ -101,6 +143,62 @@ class HazardAlertManager {
     _near.clear();
     _lastAlert = null;
     _lastObservation = null;
+    _lastLayoutObservation = null;
+    _blockedSince = null;
+    _lastBlockedAlert = null;
+  }
+
+  /// Cámara tapada: el aviso más urgente, sin esperar la pausa entre avisos.
+  HazardAlert? _blockedAlert(MobilitySnapshot snapshot, DateTime now) {
+    final exposure = snapshot.exposure;
+    if (exposure == null || !exposure.isBlocked()) {
+      _blockedSince = null;
+      return null;
+    }
+    final since = _blockedSince ??= now;
+    final last = _lastBlockedAlert;
+    if (now.difference(since) < config.blockedDuration ||
+        (last != null && now.difference(last) < config.blockedCooldown)) {
+      return null;
+    }
+    _lastBlockedAlert = now;
+    _lastAlert = now;
+    return const HazardAlert(
+      kind: HazardAlertKind.blocked,
+      message:
+          'Cuidado, la cámara no ve nada. Puede estar tapada o tienes algo '
+          'pegado al frente. Detente y retrocede un paso.',
+    );
+  }
+
+  /// Una vez por observación SegFormer nueva: ¿una pared o mueble llena el
+  /// tercio central sin suelo visible?
+  void _updateLayout(SceneLayout layout) {
+    final observedAt = layout.observedAt;
+    if (!layout.isValid || observedAt == null) {
+      _streaks.removeWhere((key, _) => key.startsWith('close:'));
+      _lastLayoutObservation = null;
+      return;
+    }
+    if (observedAt == _lastLayoutObservation) return;
+    _lastLayoutObservation = observedAt;
+    const center = HorizontalPosition.center;
+    final surface = layout.dominantOf(center, closeSurfaceClasses);
+    final floor = walkingSurfaceClasses.fold<double>(
+      0,
+      (sum, name) => sum + layout.fraction(center, name),
+    );
+    final key =
+        surface != null &&
+            surface.fraction >= config.closeSurfaceMinimumFraction &&
+            floor <= config.closeSurfaceMaximumFloor
+        ? 'close:${surface.name}'
+        : null;
+    _streaks.removeWhere((k, _) => k.startsWith('close:') && k != key);
+    if (key != null) {
+      _streaks[key] = (_streaks[key] ?? 0) + 1;
+      _near[key] = true;
+    }
   }
 
   HazardAlert? evaluate({
@@ -112,11 +210,19 @@ class HazardAlertManager {
       throw ArgumentError('Evaluaciones no alineadas con el snapshot');
     }
     _updateEnvironment(snapshot.corridor);
+    _updateLayout(snapshot.layout);
     _trackAlerts.removeWhere(
       (_, at) => now.difference(at) > config.trackCooldown * 4,
     );
+    final blocked = _blockedAlert(snapshot, now);
+    if (blocked != null) return blocked;
+    // Con la cámara a oscuras lo demás no es fiable.
+    if (_blockedSince != null) return null;
     final last = _lastAlert;
     if (last != null && now.difference(last) < config.minimumGap) return null;
+
+    final close = _readyEnvironmentAlert(now, onlyClose: true);
+    if (close != null) return close;
 
     MobilityObject? best;
     HazardAssessment? bestAssessment;
@@ -140,12 +246,17 @@ class HazardAlertManager {
       _lastAlert = now;
       return HazardAlert(
         kind: HazardAlertKind.object,
-        message: objectAlertMessage(best, config),
+        message: objectAlertMessage(best, config, snapshot.layout),
         trackId: bestAssessment.trackId,
       );
     }
 
+    return _readyEnvironmentAlert(now);
+  }
+
+  HazardAlert? _readyEnvironmentAlert(DateTime now, {bool onlyClose = false}) {
     for (final key in _priority(_streaks.keys)) {
+      if (onlyClose != key.startsWith('close:')) continue;
       if (_streaks[key]! < config.environmentObservations) continue;
       final near = _near[key] ?? false;
       final previous = _environmentAlerts[key];
@@ -201,8 +312,12 @@ class HazardAlertManager {
       }
     }
 
-    _streaks.removeWhere((key, _) => !present.containsKey(key));
-    _near.removeWhere((key, _) => !present.containsKey(key));
+    _streaks.removeWhere(
+      (key, _) => !key.startsWith('close:') && !present.containsKey(key),
+    );
+    _near.removeWhere(
+      (key, _) => !key.startsWith('close:') && !present.containsKey(key),
+    );
     for (final entry in present.entries) {
       _streaks[entry.key] = (_streaks[entry.key] ?? 0) + 1;
       _near[entry.key] = entry.value;
@@ -222,6 +337,8 @@ class HazardAlertManager {
       ? config.stairsCooldown
       : key == 'road'
       ? config.roadCooldown
+      : key.startsWith('close:')
+      ? config.closeSurfaceCooldown
       : config.obstacleCooldown;
 
   HazardAlert _environmentAlert(String key, {required bool near}) {
@@ -238,8 +355,14 @@ class HazardAlertManager {
         message: 'Atención, calzada al frente. Puede haber un borde de andén.',
       );
     }
-    final name =
-        obstacleNamesEs[key.substring('obstacle:'.length)] ?? 'obstáculo';
+    if (key.startsWith('close:')) {
+      final name = spanishSegmentationLabel(key.substring('close:'.length));
+      return HazardAlert(
+        kind: HazardAlertKind.closeSurface,
+        message: 'Cuidado, $name muy cerca al frente. Detente.',
+      );
+    }
+    final name = spanishSegmentationLabel(key.substring('obstacle:'.length));
     return HazardAlert(
       kind: HazardAlertKind.obstacle,
       message: 'Cuidado, $name al frente$closeness.',
@@ -247,26 +370,16 @@ class HazardAlertManager {
   }
 }
 
-/// Nombres hablados de las clases de obstáculo de SegFormer.
-const obstacleNamesEs = <String, String>{
-  'pole': 'poste',
-  'column': 'columna',
-  'streetlight': 'poste de luz',
-  'tree': 'árbol',
-  'signboard': 'letrero',
-  'ashcan': 'caneca de basura',
-  'box': 'caja',
-  'barrel': 'barril',
-  'plant': 'planta',
-};
-
 /// «Cuidado, persona al frente, muy cerca.» Sin metros: la proximidad es
 /// relativa a la escena.
 String objectAlertMessage(
   MobilityObject object, [
   HazardAlertConfig config = const HazardAlertConfig(),
+  SceneLayout layout = const SceneLayout.invalid(
+    CorridorSemanticsStatus.unavailable,
+  ),
 ]) {
-  final name = spanishLabel(object.object.label).toLowerCase();
+  final name = spokenObjectName(object.object, layout);
   final where = switch (object.object.horizontalPosition) {
     HorizontalPosition.left => 'a tu izquierda',
     HorizontalPosition.center => 'al frente',

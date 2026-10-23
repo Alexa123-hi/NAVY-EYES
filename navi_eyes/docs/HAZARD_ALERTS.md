@@ -10,13 +10,21 @@ cosas:
 
 ## Narración continua
 
-> «Al frente: persona cerca. A tu izquierda: 2 sillas. A tu derecha: perro.»
+> «Al frente: escritorio y computador portátil. A tu izquierda: silla. A tu
+> derecha: puerta.»
 
-- Solo objetos **confirmados** por el tracker (vistos en varios fotogramas).
-- Omite objetos pequeños (tazas, celulares…) que no afectan a la marcha.
+- **Objetos de YOLO** confirmados por el tracker, incluidos los pequeños (un
+  portátil o un celular ayudan a orientarse), después de los más relevantes.
+- **Muebles y referencias de SegFormer** en toda la imagen: escritorio, mesa,
+  armario, mueble, cómoda, estante, estantería, mesón, puerta, ventana,
+  escaleras, postes, árboles, caneca y calzada. Solo si aparecen en **dos
+  observaciones seguidas**. La pared solo se nombra al frente y si domina la
+  vista.
+- **Corrección de nombres:** si YOLO dice «refrigerador» pero SegFormer ve un
+  armario o mueble en esa zona, se nombra armario.
 - Habla cuando la escena cambia, con al menos 4 s entre frases. Si nada
   cambia, lo repite cada 15 s.
-- Como mucho 4 grupos por frase, para que sea breve.
+- Como mucho 3 elementos por lado y 7 en total, para que sea breve.
 - No interrumpe a Mark mientras habla o escucha a la persona. Los avisos de
   peligro, en cambio, sí interrumpen.
 - Con la escena vacía calla: **nunca dice que el camino está libre**.
@@ -29,12 +37,18 @@ cosas:
 | Escaleras, escalón, escalera mecánica | SegFormer (`stairs`, `stairway`, `step`, `escalator`) ≥ 20 % de la banda | «Atención, posible escalón o escalera al frente, muy cerca.» |
 | Poste, columna, poste de luz, árbol, letrero, caneca, caja, barril, planta | SegFormer ≥ 8 % de la banda | «Cuidado, poste al frente, muy cerca.» |
 | Calzada en el camino | SegFormer (`road`) ≥ 35 % de la banda | «Atención, calzada al frente. Puede haber un borde de andén.» |
+| Escritorio, mesa, armario, mueble, cómoda, estante, mesón en el camino | SegFormer ≥ 8 % de la banda | «Cuidado, escritorio al frente.» |
+| Pared o mueble que llena la vista, sin suelo visible (a menos de ~2 m) | SegFormer: ≥ 70 % del tercio central y ≤ 5 % de suelo, en 2 observaciones | «Cuidado, armario muy cerca al frente. Detente.» |
+| La cámara no ve nada: tapada, pegada a algo o sin luz | Brillo medio ≤ 28 y contraste ≤ 10 durante 0,8 s | «Cuidado, la cámara no ve nada. Puede estar tapada o tienes algo pegado al frente. Detente y retrocede un paso.» |
 
 - **Zona vigilada:** las clases de SegFormer cuentan solo en las bandas
   **cercana o media** del corredor de marcha, y en **dos observaciones
   distintas seguidas** (~4 s) para evitar falsos avisos. «Muy cerca» significa
   que está en la banda cercana.
-- **Prioridad,** un aviso por vez: objeto, escaleras, obstáculo, calzada.
+- **Prioridad,** un aviso por vez: cámara tapada (sin esperar la pausa entre
+  avisos), superficie encima, objeto, escaleras, obstáculo, calzada. Con la
+  cámara a oscuras no se emite ningún otro aviso ni narración, porque no son
+  fiables.
 - **Sin repeticiones:** el mismo objeto no se repite antes de 8 s; el mismo
   obstáculo del entorno, antes de 10 s; las escaleras, antes de 20 s; la
   calzada, antes de 30 s. Entre dos avisos pasan al menos 3 s.

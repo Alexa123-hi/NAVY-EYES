@@ -20,6 +20,7 @@ import '../services/hazard/hazard_scorer.dart';
 import '../services/hazard/scene_narrator.dart';
 import '../services/hazard/hazard_trace.dart';
 import '../services/location/location_settings_service.dart';
+import '../services/mobility/frame_exposure.dart';
 import '../services/mobility/mobility_perception.dart';
 import '../services/fusion/fusion_trace_collector.dart';
 import '../services/depth/depth_analysis_service.dart';
@@ -146,11 +147,12 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
   }
 
   void _announceAlert(HazardAlert alert) {
-    unawaited(
-      alert.kind == HazardAlertKind.object
-          ? HapticFeedback.heavyImpact()
-          : HapticFeedback.mediumImpact(),
-    );
+    unawaited(switch (alert.kind) {
+      HazardAlertKind.object ||
+      HazardAlertKind.blocked ||
+      HazardAlertKind.closeSurface => HapticFeedback.heavyImpact(),
+      _ => HapticFeedback.mediumImpact(),
+    });
     setState(() => _lastAlertText = alert.message);
     _speak(alert.message);
   }
@@ -273,6 +275,15 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
         timestamp: DateTime.now(),
         depth: depth,
         segmentation: segmentation,
+        // El buffer es prestado: se mide ahora, antes del siguiente frame.
+        exposure: switch (result.orientedRgbFrame) {
+          final rgb? => measureFrameExposure(
+            rgb,
+            width: result.frameWidth,
+            height: result.frameHeight,
+          ),
+          null => null,
+        },
       );
       _mobilitySnapshot.value = mobility;
       final assessments = _hazardScorer.assessSnapshot(mobility);
