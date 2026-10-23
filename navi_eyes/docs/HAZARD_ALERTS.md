@@ -59,6 +59,26 @@ Las clases de obstáculo de SegFormer van solo en el mapa de etiquetas
 (`segmentationObstacleClasses`). El resumen de 11 clases y la fusión de 308
 entradas no cambian.
 
+## Durante la navegación
+
+Al iniciar una ruta en **Navegar a un destino**, la cámara se activa dentro de
+la pantalla de navegación (`CameraPreviewScreen(embedded: true)`), con los
+mismos avisos y la misma narración que en Explorar entorno.
+
+- La primera indicación añade: «Lleva el teléfono a la altura del pecho,
+  mirando al frente: te avisaré de obstáculos en el camino.»
+- **Indicaciones de ruta:** suenan con normalidad. La narración espera a que
+  Mark termine de hablar y va más espaciada (6 s mínimo; repite cada 30 s si
+  la escena no cambia) para dejar sitio a las indicaciones.
+- **Avisos de peligro:** interrumpen lo que se esté diciendo. Si cortan una
+  indicación dicha hace menos de 8 s, esa indicación **se repite** al
+  terminar el aviso.
+- **Mapa:** oculto mientras la cámara está activa (ahorra batería y la persona
+  no lo necesita). El botón «Mostrar mapa (para acompañantes)» lo muestra.
+- **Órdenes de voz:** «silencia los avisos» o «activa los avisos» controlan
+  la cámara; «silencia las indicaciones» o «activa la voz», la ruta. Son
+  independientes. «Qué hay frente a mí» da el resumen de la cámara.
+
 ## Control
 
 - **Por voz:** «silencia los avisos» calla la narración y los avisos; «activa

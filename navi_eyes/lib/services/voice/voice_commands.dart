@@ -10,6 +10,11 @@ enum VoiceIntent {
   muteGuidance,
   unmuteGuidance,
 
+  /// «Silencia los avisos» / «activa los avisos»: avisos y narración de la
+  /// cámara (Explorar entorno o la cámara durante la navegación).
+  muteAlerts,
+  unmuteAlerts,
+
   /// «Para», «espera», «cállate»: que deje de hablar (sin otra orden).
   hush,
 
@@ -92,10 +97,13 @@ VoiceCommand parseVoiceCommand(String heard) {
   VoiceCommand of(VoiceIntent intent) => VoiceCommand(intent, raw);
   bool has(String pattern) => RegExp(pattern).hasMatch(text);
 
+  // «Repíteme», «repítemela de nuevo», «repita la instrucción», «¿qué me
+  // dijiste?», «¿por dónde sigo?».
   if (has(
-    r'\b(repite|repetir|repitelo|repiteme|otra vez|'
-    r'que dijiste|no escuche|no te escuche|no entendi)\b',
-  )) {
+        r'\b(repit\w*|repet\w*|otra vez|que dijiste|'
+        r'que me dijiste|no escuche|no te escuche|no entendi|no te entendi)\b',
+      ) ||
+      has(r'\b(por donde sigo|que hago ahora|para donde voy|cual era)\b')) {
     return of(VoiceIntent.repeat);
   }
   if (has(
@@ -105,6 +113,22 @@ VoiceCommand parseVoiceCommand(String heard) {
       ) ||
       has(r'\bya llegue\b')) {
     return of(VoiceIntent.stopNavigation);
+  }
+
+  // Avisos de obstáculos de la cámara: distintos de las indicaciones de la
+  // ruta, porque durante la navegación funcionan a la vez. Antes de «cállate»
+  // y de las reglas generales de silenciar/activar, que no los confundan.
+  if (has(
+    r'\b(apaga|apagar|desactiva|desactivar|quita|quitar|silencia|'
+    r'silenciar|calla|callate)\b.*\b(avisos|alertas|obstaculos|camara)\b',
+  )) {
+    return of(VoiceIntent.muteAlerts);
+  }
+  if (has(
+    r'\b(activa|activar|enciende|encender|prende|prender|vuelve a '
+    r'activar)\b.*\b(avisos|alertas|obstaculos)\b',
+  )) {
+    return of(VoiceIntent.unmuteAlerts);
   }
 
   // «Mark, para»: que se calle (sobre todo para interrumpirlo).
@@ -175,17 +199,9 @@ VoiceCommand parseVoiceCommand(String heard) {
       )) {
     return of(VoiceIntent.startHandsFree);
   }
-  // «Desactiva los avisos»: antes de la regla de activar, que no la confunda.
-  if (has(
-    r'\b(apaga|apagar|desactiva|desactivar|quita|quitar)\b.*'
-    r'\b(avisos|alertas)\b',
-  )) {
-    return of(VoiceIntent.muteGuidance);
-  }
   if (has(
     r'\b(activa|activar|enciende|encender|prende|prender|vuelve a '
-    r'hablar|habla de nuevo)\b.*\b(voz|indicaciones|sonido|audio|avisos|'
-    r'alertas)\b',
+    r'hablar|habla de nuevo)\b.*\b(voz|indicaciones|sonido|audio)\b',
   )) {
     return of(VoiceIntent.unmuteGuidance);
   }

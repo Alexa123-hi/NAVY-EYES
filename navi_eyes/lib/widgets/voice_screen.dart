@@ -18,6 +18,11 @@ mixin VoiceScreen<T extends StatefulWidget> on State<T>
   /// Lo que se dice al llegar; `null` para no decir nada.
   String? get voiceEnterMessage => '$voiceScreenName.';
 
+  /// False en vistas incrustadas en otra pantalla: usan el asistente para
+  /// hablar, pero no se registran como pantalla; la que las contiene les pasa
+  /// sus órdenes.
+  bool get registersVoiceScreen => true;
+
   @override
   Future<bool> handleVoiceCommand(VoiceCommand command) async => false;
 
@@ -27,6 +32,7 @@ mixin VoiceScreen<T extends StatefulWidget> on State<T>
     if (_voiceRegistered) return;
     _voiceRegistered = true;
     final voice = _voiceAssistant = VoiceScope.read(context);
+    if (!registersVoiceScreen) return;
     _unregisterVoice = voice?.register(this, enterMessage: voiceEnterMessage);
   }
 

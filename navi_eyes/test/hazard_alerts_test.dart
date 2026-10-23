@@ -387,15 +387,17 @@ void main() {
 
   group('órdenes de voz para los avisos', () {
     VoiceIntent intent(String heard) => parseVoiceCommand(heard).intent;
-    test('silenciar y activar los avisos', () {
-      expect(intent('silencia los avisos'), VoiceIntent.muteGuidance);
-      expect(intent('desactiva las alertas'), VoiceIntent.muteGuidance);
-      expect(intent('apaga los avisos'), VoiceIntent.muteGuidance);
-      expect(intent('activa los avisos'), VoiceIntent.unmuteGuidance);
-      expect(intent('enciende las alertas'), VoiceIntent.unmuteGuidance);
-      // Las órdenes anteriores siguen igual.
+    test('silenciar y activar los avisos, distinto de las indicaciones', () {
+      expect(intent('silencia los avisos'), VoiceIntent.muteAlerts);
+      expect(intent('desactiva las alertas'), VoiceIntent.muteAlerts);
+      expect(intent('apaga los avisos'), VoiceIntent.muteAlerts);
+      expect(intent('calla la cámara'), VoiceIntent.muteAlerts);
+      expect(intent('activa los avisos'), VoiceIntent.unmuteAlerts);
+      expect(intent('enciende las alertas'), VoiceIntent.unmuteAlerts);
+      // Las indicaciones de la ruta siguen siendo otra orden.
       expect(intent('silencia las indicaciones'), VoiceIntent.muteGuidance);
       expect(intent('activa la voz'), VoiceIntent.unmuteGuidance);
+      expect(intent('activa las indicaciones'), VoiceIntent.unmuteGuidance);
     });
   });
 }

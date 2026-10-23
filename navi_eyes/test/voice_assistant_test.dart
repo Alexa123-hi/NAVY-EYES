@@ -47,6 +47,10 @@ void main() {
       expect(intent('¿cuánto falta?'), VoiceIntent.remaining);
       expect(intent('repite'), VoiceIntent.repeat);
       expect(intent('no te escuché'), VoiceIntent.repeat);
+      expect(intent('Repíteme de nuevo la instrucción'), VoiceIntent.repeat);
+      expect(intent('repítemela otra vez'), VoiceIntent.repeat);
+      expect(intent('¿por dónde sigo?'), VoiceIntent.repeat);
+      expect(intent('llévame de nuevo a la casa'), VoiceIntent.navigateTo);
       expect(intent('detener navegación'), VoiceIntent.stopNavigation);
       expect(intent('cancelar la ruta'), VoiceIntent.stopNavigation);
       expect(intent('iniciar navegación'), VoiceIntent.startNavigation);

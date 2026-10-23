@@ -132,6 +132,8 @@ void main() {
             home: NavigationScreen(
               coordinator: coordinator,
               mapBuilder: (_) => const SizedBox(height: 300),
+              // Sin cámara real en tests; la vista con cámara se prueba aparte.
+              cameraWhileNavigating: false,
             ),
           ),
         );

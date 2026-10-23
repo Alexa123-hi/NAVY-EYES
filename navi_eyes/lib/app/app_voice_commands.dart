@@ -57,6 +57,11 @@ class AppVoiceCommands implements VoiceCommandHandler {
           'No hay una navegación activa. Di, por ejemplo: llévame a la '
           'biblioteca.',
         );
+      case VoiceIntent.muteAlerts || VoiceIntent.unmuteAlerts:
+        await voice.say(
+          'Los avisos de obstáculos funcionan con la cámara: en explorar '
+          'entorno o mientras navegas.',
+        );
       default:
         return false;
     }

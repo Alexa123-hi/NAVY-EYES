@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:navi_eyes/app/app.dart';
+import 'package:navi_eyes/models/navigation_destination.dart' as nav;
 import 'package:navi_eyes/models/place_search_result.dart';
 import 'package:navi_eyes/screens/camera_preview_screen.dart';
 import 'package:navi_eyes/screens/navigation_screen.dart';
@@ -49,6 +50,8 @@ void main() {
           coordinator: coordinator,
           searchService: _Search(),
           mapBuilder: (_) => const Text('Mapa de prueba'),
+          // Sin cámara real en tests; la vista con cámara se prueba aparte.
+          cameraWhileNavigating: false,
           autoLocate: false,
           voiceCommand: parseVoiceCommand('Llévame a la biblioteca'),
         ),
@@ -296,6 +299,109 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('navegando, la cámara acompaña la ruta y entiende sus órdenes', (
+    tester,
+  ) async {
+    final output = _Output();
+    final voice = VoiceAssistant(
+      cloud: output,
+      system: output,
+      screenReader: output,
+      listener: _Listener(),
+      cue: _Cue(),
+      beepGuard: _Beep(),
+      screenReaderActive: () => false,
+      handsFree: false,
+    );
+    final platform = _Location();
+    final coordinator = NavigationCoordinator(
+      locationService: LocationService(platform: platform),
+      routingService: FakeRoutingService(),
+    );
+    addTearDown(voice.dispose);
+    addTearDown(coordinator.dispose);
+    addTearDown(platform.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => VoiceScope(voice: voice, child: child!),
+        home: NavigationScreen(
+          coordinator: coordinator,
+          searchService: _Search(),
+          mapBuilder: (_) => const Text('Mapa de prueba'),
+          autoLocate: false,
+        ),
+      ),
+    );
+    // Sin cámara real el indicador de carga gira sin fin: se avanza a mano.
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    coordinator.setDestination(
+      nav.NavigationDestination(
+        name: 'Biblioteca',
+        latitude: 19.43,
+        longitude: -99.13,
+      ),
+    );
+    await coordinator.requestRoute();
+    await settle();
+    expect(find.byType(CameraPreviewScreen), findsNothing);
+
+    await coordinator.startNavigation();
+    await settle();
+    expect(coordinator.isNavigating, isTrue);
+    // La cámara va incrustada y el mapa queda oculto para quien acompaña.
+    expect(find.byType(CameraPreviewScreen), findsOneWidget);
+    expect(
+      tester
+          .widget<CameraPreviewScreen>(find.byType(CameraPreviewScreen))
+          .embedded,
+      isTrue,
+    );
+    expect(find.text('Mapa de prueba'), findsNothing);
+    // La primera indicación explica cómo llevar el teléfono.
+    expect(
+      output.said.any(
+        (s) =>
+            s.startsWith('Iniciando navegación') &&
+            s.contains('altura del pecho'),
+      ),
+      isTrue,
+    );
+
+    // «Silencia los avisos» calla la cámara, no las indicaciones de la ruta.
+    unawaited(voice.handleHeard('silencia los avisos'));
+    await settle();
+    expect(
+      output.said.last,
+      'Avisos silenciados. Para activarlos, di: activa los avisos.',
+    );
+    expect(find.text('Silenciar voz'), findsOneWidget);
+    final camera = tester.state<CameraPreviewScreenState>(
+      find.byType(CameraPreviewScreen),
+    );
+    expect(camera.alertsEnabled, isFalse);
+    unawaited(voice.handleHeard('activa los avisos'));
+    await settle();
+    expect(camera.alertsEnabled, isTrue);
+
+    // El mapa se puede mostrar para un acompañante.
+    await tester.ensureVisible(find.text('Mostrar mapa (para acompañantes)'));
+    await tester.tap(find.text('Mostrar mapa (para acompañantes)'));
+    await settle();
+    expect(find.text('Mapa de prueba'), findsOneWidget);
+
+    unawaited(voice.handleHeard('detener navegación'));
+    await settle();
+    expect(coordinator.isNavigating, isFalse);
+    expect(find.byType(CameraPreviewScreen), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await settle();
   });
 }
 

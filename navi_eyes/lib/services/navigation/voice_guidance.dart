@@ -148,12 +148,17 @@ class VoiceGuidance {
     required this.coordinator,
     Speaker? speaker,
     DateTime Function()? now,
+    this.startNote,
   }) : _speaker = speaker ?? AdaptiveSpeaker(),
        _now = now ?? DateTime.now {
     coordinator.addListener(_onChanged);
   }
 
   final NavigationCoordinator coordinator;
+
+  /// Frase que se añade al anunciar el inicio (p. ej. cómo llevar el teléfono
+  /// para que la cámara vea el camino).
+  final String? startNote;
   final Speaker _speaker;
   final DateTime Function() _now;
 
@@ -185,6 +190,10 @@ class VoiceGuidance {
 
   /// Último texto hablado (útil para la interfaz y los tests).
   String? lastSpoken;
+
+  /// Cuándo se dijo [lastSpoken]: permite repetirlo si un aviso de obstáculo
+  /// lo interrumpió.
+  DateTime? lastSpokenAt;
 
   void _onChanged() {
     if (_disposed) return;
@@ -242,7 +251,8 @@ class VoiceGuidance {
     } else {
       _say(
         'Iniciando navegación hacia ${route.destination.name}. '
-        '${spokenDistance(route.distanceMeters)} en total. $first',
+        '${spokenDistance(route.distanceMeters)} en total. $first'
+        '${startNote == null ? '' : ' $startNote'}',
       );
     }
   }
@@ -296,25 +306,38 @@ class VoiceGuidance {
 
   void _say(String text) {
     lastSpoken = text;
+    lastSpokenAt = _now();
     if (_enabled) unawaited(_speaker.speak(text));
   }
 
   /// Repite la indicación actual (botón «Repetir indicación»).
   void repeat() {
+    final text = currentInstruction();
+    if (text != null) _say(text);
+  }
+
+  /// La indicación del tramo actual y la maniobra que sigue, con la distancia
+  /// desde donde está la persona. `null` sin ruta. Mark la dice cuando se la
+  /// piden por voz («repíteme la instrucción»), aunque las indicaciones estén
+  /// silenciadas.
+  String? currentInstruction() {
     final route = _route ?? coordinator.route;
-    if (route == null) return;
+    if (route == null || route.steps.isEmpty) return null;
+    final index = _stepIndex.clamp(0, route.steps.length - 1);
+    final step = route.steps[index];
     final location = coordinator.location;
-    final step = route.steps[_stepIndex.clamp(0, route.steps.length - 1)];
     final distance = location != null && location.available
         ? geographicDistanceMeters(
             GeoPoint(location.latitude!, location.longitude!),
             step.end,
           )
         : step.distanceMeters;
-    _say(
-      '${spokenInstruction(step.instruction)}. '
-      'Siguiente punto a ${spokenDistance(distance)}.',
-    );
+    final now = spokenInstruction(step.instruction);
+    if (index == route.steps.length - 1) {
+      return '$now. Tu destino está a ${spokenDistance(distance)}.';
+    }
+    final next = spokenInstruction(route.steps[index + 1].instruction);
+    return '$now. En ${spokenDistance(distance)}, ${_lowerFirst(next)}';
   }
 
   void _reset() {

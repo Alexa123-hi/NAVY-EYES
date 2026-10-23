@@ -32,7 +32,27 @@ import '../widgets/navi_components.dart';
 import '../widgets/voice_screen.dart';
 
 class CameraPreviewScreen extends StatefulWidget {
-  const CameraPreviewScreen({super.key, this.fusionTrace, this.hazardTrace});
+  const CameraPreviewScreen({
+    super.key,
+    this.fusionTrace,
+    this.hazardTrace,
+    this.embedded = false,
+    this.narratorConfig = const SceneNarratorConfig(),
+    this.onAlert,
+  });
+
+  /// Vista incrustada en otra pantalla (la navegación): sin barra superior,
+  /// con un panel compacto, sin anunciarse ni registrarse como pantalla de
+  /// voz. La pantalla que la contiene le pasa sus órdenes con
+  /// [CameraPreviewScreenState.handleVoiceCommand].
+  final bool embedded;
+
+  /// Ritmo de la narración continua (más espaciada durante la navegación).
+  final SceneNarratorConfig narratorConfig;
+
+  /// Se llama al emitir un aviso de peligro; [spoken] termina cuando Mark
+  /// acaba de decirlo (o lo interrumpe otra frase).
+  final void Function(HazardAlert alert, Future<void> spoken)? onAlert;
 
   /// Optional memory-only research observer; never starts recording.
   final FusionTraceCollector? fusionTrace;
@@ -42,11 +62,14 @@ class CameraPreviewScreen extends StatefulWidget {
   final HazardTraceSink? hazardTrace;
 
   @override
-  State<CameraPreviewScreen> createState() => _CameraPreviewScreenState();
+  State<CameraPreviewScreen> createState() => CameraPreviewScreenState();
 }
 
-class _CameraPreviewScreenState extends State<CameraPreviewScreen>
+class CameraPreviewScreenState extends State<CameraPreviewScreen>
     with WidgetsBindingObserver, VoiceScreen<CameraPreviewScreen> {
+  @override
+  bool get registersVoiceScreen => !widget.embedded;
+
   @override
   String get voiceScreenName => 'Explorar entorno';
 
@@ -60,19 +83,23 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
       'detecto: usa siempre tu bastón. Para salir, di volver.';
 
   @override
-  String get voiceEnterMessage =>
-      'Cámara abierta. Lleva el teléfono a la altura del pecho, mirando al '
-      'frente. Te iré diciendo lo que hay delante y te avisaré de obstáculos '
-      'en tu camino.';
+  String? get voiceEnterMessage => widget.embedded
+      ? null
+      : 'Cámara abierta. Lleva el teléfono a la altura del pecho, mirando al '
+            'frente. Te iré diciendo lo que hay delante y te avisaré de '
+            'obstáculos en tu camino.';
+
+  /// Para la ayuda de la pantalla que la contiene.
+  bool get alertsEnabled => _alertsEnabled;
 
   @override
   Future<bool> handleVoiceCommand(VoiceCommand command) async {
     switch (command.intent) {
       case VoiceIntent.describe:
         _describeEnvironment();
-      case VoiceIntent.muteGuidance:
+      case VoiceIntent.muteAlerts:
         _setAlertsEnabled(false);
-      case VoiceIntent.unmuteGuidance:
+      case VoiceIntent.unmuteAlerts:
         _setAlertsEnabled(true);
       default:
         return false;
@@ -85,26 +112,30 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
   bool _alertsEnabled = true;
   String? _lastAlertText;
   final HazardAlertManager _alerts = HazardAlertManager();
-  final SceneNarrator _narrator = SceneNarrator();
+  late final SceneNarrator _narrator = SceneNarrator(widget.narratorConfig);
 
   void _setAlertsEnabled(bool value) {
     setState(() => _alertsEnabled = value);
     _alerts.reset();
     _narrator.reset();
-    _speak(
-      value
-          ? 'Avisos activados. Te iré diciendo lo que hay delante.'
-          : 'Avisos silenciados. Para activarlos, di: activa los avisos.',
+    unawaited(
+      _speak(
+        value
+            ? 'Avisos activados. Te iré diciendo lo que hay delante.'
+            : 'Avisos silenciados. Para activarlos, di: activa los avisos.',
+      ),
     );
   }
 
-  /// La narración no interrumpe a Mark mientras habla o escucha a la persona;
-  /// los avisos de peligro sí.
+  /// La narración no interrumpe a Mark mientras habla, escucha o conversa con
+  /// la persona (le puede seguir hablando sin decir su nombre); los avisos de
+  /// peligro sí.
   bool get _voiceFreeForNarration {
     final voice = voiceAssistant;
     return voice == null ||
-        voice.activity == VoiceActivity.idle ||
-        voice.listeningInBackground;
+        (!voice.inConversation &&
+            (voice.activity == VoiceActivity.idle ||
+                voice.listeningInBackground));
   }
 
   void _runAutomaticSpeech(
@@ -128,18 +159,16 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
       assessments: assessments,
       now: snapshot.timestamp,
     );
-    if (narration != null) _speak(narration);
+    if (narration != null) unawaited(_speak(narration));
   }
 
-  /// Habla por Mark; sin asistente, por el lector de pantalla.
-  void _speak(String text) {
+  /// Habla por Mark; sin asistente, por el lector de pantalla. Termina
+  /// cuando acaba de decirlo.
+  Future<void> _speak(String text) {
     final voice = voiceAssistant;
-    if (voice != null) {
-      unawaited(voice.say(text));
-      return;
-    }
-    if (!mounted) return;
-    SemanticsService.sendAnnouncement(
+    if (voice != null) return voice.say(text);
+    if (!mounted) return Future.value();
+    return SemanticsService.sendAnnouncement(
       View.of(context),
       text,
       TextDirection.ltr,
@@ -154,7 +183,9 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
       _ => HapticFeedback.mediumImpact(),
     });
     setState(() => _lastAlertText = alert.message);
-    _speak(alert.message);
+    final spoken = _speak(alert.message);
+    widget.onAlert?.call(alert, spoken);
+    unawaited(spoken);
   }
 
   late final CameraService _cameraService;
@@ -429,6 +460,13 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.embedded) {
+      return Semantics(
+        label: 'Cámara activa con avisos de obstáculos.',
+        explicitChildNodes: true,
+        child: _buildContent(),
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Explorar entorno')),
       body: SafeArea(
@@ -485,22 +523,29 @@ class _CameraPreviewScreenState extends State<CameraPreviewScreen>
                 ],
               ),
             ),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                // La cámara conserva la prioridad visual.
-                maxHeight: MediaQuery.sizeOf(context).height * 0.42,
-              ),
-              child: _EnvironmentPanel(
-                resultListenable: _detectionResult,
-                detectionError: _detectionError,
-                onDescribe: _describeEnvironment,
-                lastDescription: _lastDescription,
-                technicalDetails: _technicalDetails(),
+            if (widget.embedded)
+              _CompactAlertPanel(
                 alertsEnabled: _alertsEnabled,
                 onToggleAlerts: () => _setAlertsEnabled(!_alertsEnabled),
                 lastAlert: _lastAlertText,
+              )
+            else
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  // La cámara conserva la prioridad visual.
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+                ),
+                child: _EnvironmentPanel(
+                  resultListenable: _detectionResult,
+                  detectionError: _detectionError,
+                  onDescribe: _describeEnvironment,
+                  lastDescription: _lastDescription,
+                  technicalDetails: _technicalDetails(),
+                  alertsEnabled: _alertsEnabled,
+                  onToggleAlerts: () => _setAlertsEnabled(!_alertsEnabled),
+                  lastAlert: _lastAlertText,
+                ),
               ),
-            ),
           ],
         );
       case CameraServiceStatus.permissionDenied:
@@ -672,6 +717,58 @@ class _CameraBadge extends StatelessWidget {
                 color: navi.onCameraScrim,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Panel de la cámara incrustada: último aviso y activar/silenciar.
+class _CompactAlertPanel extends StatelessWidget {
+  const _CompactAlertPanel({
+    required this.alertsEnabled,
+    required this.onToggleAlerts,
+    required this.lastAlert,
+  });
+
+  final bool alertsEnabled;
+  final VoidCallback onToggleAlerts;
+  final String? lastAlert;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return ColoredBox(
+      color: scheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                lastAlert != null && alertsEnabled
+                    ? 'Último aviso: $lastAlert'
+                    : alertsEnabled
+                    ? 'Avisos de obstáculos activos.'
+                    : 'Avisos de obstáculos silenciados.',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.bodyMedium,
+              ),
+            ),
+            IconButton(
+              tooltip: alertsEnabled
+                  ? 'Silenciar avisos de obstáculos'
+                  : 'Activar avisos de obstáculos',
+              onPressed: onToggleAlerts,
+              icon: Icon(
+                alertsEnabled
+                    ? Icons.notifications_active_outlined
+                    : Icons.notifications_off_outlined,
               ),
             ),
           ],

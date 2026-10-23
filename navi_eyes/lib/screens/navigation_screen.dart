@@ -13,6 +13,8 @@ import '../services/navigation/navigation_math.dart';
 import '../services/navigation/place_search_service.dart';
 import '../services/navigation/voice_guidance.dart';
 import '../services/fusion/fusion_trace_collector.dart';
+import '../services/hazard/hazard_alerts.dart';
+import '../services/hazard/scene_narrator.dart';
 import '../services/voice/voice_assistant.dart';
 import '../services/voice/voice_commands.dart';
 import '../services/voice/where_am_i.dart';
@@ -21,6 +23,7 @@ import '../theme/app_theme.dart';
 import '../widgets/location_status_panel.dart';
 import '../widgets/navi_components.dart';
 import '../widgets/voice_screen.dart';
+import 'camera_preview_screen.dart';
 import 'navigation_map.dart';
 
 class NavigationScreen extends StatefulWidget {
@@ -37,6 +40,7 @@ class NavigationScreen extends StatefulWidget {
     this.speaker,
     this.voiceCommand,
     this.geocoder,
+    this.cameraWhileNavigating = true,
   });
 
   final NavigationCoordinator? coordinator;
@@ -61,6 +65,10 @@ class NavigationScreen extends StatefulWidget {
   /// Dirección para «¿dónde estoy?»; por defecto Google Geocoding.
   final GoogleReverseGeocoder? geocoder;
 
+  /// Durante la navegación, la cámara describe el entorno y avisa de
+  /// obstáculos mientras se dan las indicaciones de la ruta.
+  final bool cameraWhileNavigating;
+
   @override
   State<NavigationScreen> createState() => _NavigationScreenState();
 }
@@ -82,6 +90,33 @@ class _NavigationScreenState extends State<NavigationScreen>
   bool _searching = false;
   bool _selecting = false;
   late final Widget _map;
+
+  /// Cámara incrustada durante la navegación; recibe las órdenes de avisos.
+  final _cameraKey = GlobalKey<CameraPreviewScreenState>();
+
+  /// Con la cámara activa el mapa se oculta (la persona no lo necesita y
+  /// ahorra batería); un acompañante puede mostrarlo.
+  bool _showMap = false;
+
+  /// Narración más espaciada para dejar sitio a las indicaciones de la ruta.
+  static const _walkingNarration = SceneNarratorConfig(
+    minimumInterval: Duration(seconds: 6),
+    repeatAfter: Duration(seconds: 30),
+  );
+
+  /// Un aviso de obstáculo interrumpe lo que Mark esté diciendo. Si cortó una
+  /// indicación reciente, se repite al terminar el aviso.
+  void _onObstacleAlert(HazardAlert alert, Future<void> spoken) {
+    final spokenAt = _voice.lastSpokenAt;
+    if (!_voice.enabled || spokenAt == null) return;
+    if (DateTime.now().difference(spokenAt) > const Duration(seconds: 8)) {
+      return;
+    }
+    spoken.then((_) {
+      if (mounted && _coordinator.isNavigating) _voice.repeat();
+    });
+  }
+
   late final LocationSettingsService _settings;
   late final LocationServiceActivator _activator;
   bool _checkingGps = false;
@@ -105,6 +140,10 @@ class _NavigationScreenState extends State<NavigationScreen>
     _voice = VoiceGuidance(
       coordinator: _coordinator,
       speaker: widget.speaker ?? VoiceScope.read(context)?.guidanceSpeaker,
+      startNote: widget.cameraWhileNavigating
+          ? 'Lleva el teléfono a la altura del pecho, mirando al frente: te '
+                'avisaré de obstáculos en el camino.'
+          : null,
     );
     _searchService = widget.searchService ?? createDefaultPlaceSearchService();
     _map =
@@ -268,6 +307,21 @@ class _NavigationScreenState extends State<NavigationScreen>
     final duration = observation.durationRemaining ?? route?.duration;
     final direction = observation.relativeDirection;
     return [
+      if (widget.cameraWhileNavigating) ...[
+        SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.38,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+            child: CameraPreviewScreen(
+              key: _cameraKey,
+              embedded: true,
+              narratorConfig: _walkingNarration,
+              onAlert: _onObstacleAlert,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
       Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
@@ -350,8 +404,18 @@ class _NavigationScreenState extends State<NavigationScreen>
       const SizedBox(height: 12),
       _navigationStatus(),
       const SizedBox(height: 12),
-      _map,
-      const SizedBox(height: 12),
+      if (!widget.cameraWhileNavigating || _showMap) ...[
+        _map,
+        const SizedBox(height: 8),
+      ],
+      if (widget.cameraWhileNavigating) ...[
+        SecondaryActionButton(
+          label: _showMap ? 'Ocultar mapa' : 'Mostrar mapa (para acompañantes)',
+          icon: Icons.map_outlined,
+          onPressed: () => setState(() => _showMap = !_showMap),
+        ),
+        const SizedBox(height: 4),
+      ],
       _voiceControls(),
       const SizedBox(height: 12),
       PrimaryActionButton(
@@ -398,8 +462,16 @@ class _NavigationScreenState extends State<NavigationScreen>
   String get voiceScreenHelp => _coordinator.isNavigating
       ? 'Estás navegando. Puedes decir: cuánto falta; repetir; silenciar o '
             'activar voz; detener navegación; o llévame a, y otro lugar.'
+            '${_instructionForBrain()}'
+            '${widget.cameraWhileNavigating ? ' La cámara te avisa de obstáculos y te dice lo que hay delante; para callarla, di: silencia los avisos. Para un resumen, di: qué hay frente a mí.' : ''}'
       : 'Estás en navegación. Di llévame a, y el nombre del lugar o la '
             'dirección. Por ejemplo: llévame a la biblioteca central.';
+
+  /// La indicación actual, para que Gemini entienda «¿y ahora qué hago?».
+  String _instructionForBrain() {
+    final now = _voice.currentInstruction();
+    return now == null ? '' : ' Indicación actual: $now';
+  }
 
   /// Si se llegó con una orden («llévame a…») no se anuncia la pantalla: la
   /// respuesta a la orden ya dice qué está pasando.
@@ -437,8 +509,14 @@ class _NavigationScreenState extends State<NavigationScreen>
         await voice.say(_remainingSpeech());
       case VoiceIntent.whereAmI:
         await _voiceWhereAmI(voice);
+      // La dice Mark y se espera a que termine: si no, la escucha continua o
+      // la narración de la cámara la pisaban y parecía que no respondía.
       case VoiceIntent.repeat when _coordinator.isNavigating:
-        _voice.repeat();
+        await voice.say(
+          _voice.currentInstruction() ??
+              'No tengo una indicación ahora. Di cuánto falta para saber la '
+                  'distancia al destino.',
+        );
       case VoiceIntent.muteGuidance:
         setState(() => _voice.setEnabled(false));
         await voice.say(
@@ -448,6 +526,14 @@ class _NavigationScreenState extends State<NavigationScreen>
       case VoiceIntent.unmuteGuidance:
         setState(() => _voice.setEnabled(true));
         await voice.say('Indicaciones activadas.');
+      // Órdenes de la cámara incrustada. Sin navegación activa no hay cámara
+      // aquí: «qué hay frente a mí» abre Explorar entorno como siempre.
+      case VoiceIntent.describe ||
+          VoiceIntent.muteAlerts ||
+          VoiceIntent.unmuteAlerts:
+        final camera = _cameraKey.currentState;
+        if (camera == null) return false;
+        return camera.handleVoiceCommand(command);
       default:
         return false;
     }
