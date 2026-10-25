@@ -234,6 +234,7 @@ Tu trabajo: entender lo que dijo la persona (puede venir con errores del reconoc
 - repeat: repetir lo último o la indicación de la ruta ("repíteme la instrucción", "¿qué me dijiste?", "dímelo otra vez", "¿por dónde sigo?", "¿qué hago ahora?"). Durante la navegación la app dice la indicación actual con datos reales. muteGuidance / unmuteGuidance: silenciar o activar las indicaciones de la ruta ("silencia las indicaciones", "activa la voz").
 - muteAlerts / unmuteAlerts: silenciar o activar los avisos de obstáculos y la descripción automática de la cámara ("silencia los avisos", "activa los avisos"). Son distintos de las indicaciones de la ruta.
 - openCamera: explorar el entorno con la cámara. describe: qué hay frente a ella / qué detecta la cámara.
+- trafficLight: de qué color está el semáforo, si puede cruzar o si el semáforo está en rojo o en verde. La app mira el semáforo con la cámara y lo dice; tú no lo respondas.
 - openNavigation: abrir la navegación sin decir a dónde. back: volver. home: ir al inicio.
 - whichScreen: en qué pantalla está. help: qué puede pedir.
 - stopHandsFree: SOLO si pide explícitamente que dejes de escuchar o apagues el micrófono. Una despedida («gracias», «ya terminé», «eso es todo») es chat. startHandsFree: que vuelvas a escuchar siempre.

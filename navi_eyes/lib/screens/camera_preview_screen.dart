@@ -9,6 +9,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../models/detected_object.dart';
+import '../models/traffic_light_observation.dart';
 import '../config/detection_config.dart';
 import '../localization/detection_labels_es.dart';
 import '../services/analysis/analysis_coordinator.dart';
@@ -25,6 +26,7 @@ import '../services/mobility/mobility_perception.dart';
 import '../services/fusion/fusion_trace_collector.dart';
 import '../services/depth/depth_analysis_service.dart';
 import '../services/segmentation/segmentation_analysis_service.dart';
+import '../services/traffic_light/traffic_light_announcer.dart';
 import '../theme/app_theme.dart';
 import '../services/voice/voice_assistant.dart';
 import '../services/voice/voice_commands.dart';
@@ -39,7 +41,12 @@ class CameraPreviewScreen extends StatefulWidget {
     this.embedded = false,
     this.narratorConfig = const SceneNarratorConfig(),
     this.onAlert,
+    this.lookingForTrafficLight = false,
   });
+
+  /// Se abrió para mirar un semáforo («Mark, ¿cómo está el semáforo?»): el
+  /// mensaje de entrada explica cómo apuntar la cámara.
+  final bool lookingForTrafficLight;
 
   /// Vista incrustada en otra pantalla (la navegación): sin barra superior,
   /// con un panel compacto, sin anunciarse ni registrarse como pantalla de
@@ -78,16 +85,22 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
       'Estás en explorar entorno, con la cámara. '
       '${_alertsEnabled ? 'Te voy diciendo lo que hay delante y te aviso de '
                 'personas, vehículos, postes, escalones o la calzada en tu '
-                'camino. Para callarme, di: silencia los avisos.' : 'Los avisos están silenciados; para activarlos, di: activa los avisos.'} '
-      'Para un resumen completo, di: qué hay frente a mí. Los huecos no los '
-      'detecto: usa siempre tu bastón. Para salir, di volver.';
+                'camino, y de si el semáforo está en rojo, amarillo o verde. '
+                'Para callarme, di: silencia los avisos.' : 'Los avisos están silenciados; para activarlos, di: activa los avisos.'} '
+      'Para un resumen completo, di: qué hay frente a mí. Para saber el '
+      'semáforo, di: cómo está el semáforo. Los huecos no los detecto: usa '
+      'siempre tu bastón. Para salir, di volver.';
 
   @override
   String? get voiceEnterMessage => widget.embedded
       ? null
+      : widget.lookingForTrafficLight
+      ? 'Cámara abierta. Apunta el teléfono hacia el frente, un poco hacia '
+            'arriba, y quédate quieto un momento: en cuanto vea el semáforo '
+            'te diré de qué color está.'
       : 'Cámara abierta. Lleva el teléfono a la altura del pecho, mirando al '
-            'frente. Te iré diciendo lo que hay delante y te avisaré de '
-            'obstáculos en tu camino.';
+            'frente. Te iré diciendo lo que hay delante, te avisaré de '
+            'obstáculos en tu camino y del color de los semáforos.';
 
   /// Para la ayuda de la pantalla que la contiene.
   bool get alertsEnabled => _alertsEnabled;
@@ -97,6 +110,10 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
     switch (command.intent) {
       case VoiceIntent.describe:
         _describeEnvironment();
+      case VoiceIntent.trafficLight:
+        final message = trafficLightStatusMessage(_trafficLights.current);
+        setState(() => _lastAlertText = message);
+        unawaited(_speak(message));
       case VoiceIntent.muteAlerts:
         _setAlertsEnabled(false);
       case VoiceIntent.unmuteAlerts:
@@ -114,10 +131,19 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
   final HazardAlertManager _alerts = HazardAlertManager();
   late final SceneNarrator _narrator = SceneNarrator(widget.narratorConfig);
 
+  /// Color de los semáforos que ve YOLO, según la red de semáforos.
+  final TrafficLightAnnouncer _trafficLights = TrafficLightAnnouncer();
+
+  /// Mark está diciendo un aviso (peligro o semáforo): el semáforo espera a
+  /// que termine en vez de cortarlo.
+  bool _urgentSpeaking = false;
+  int _urgentSpeechId = 0;
+
   void _setAlertsEnabled(bool value) {
     setState(() => _alertsEnabled = value);
     _alerts.reset();
     _narrator.reset();
+    _trafficLights.reset();
     unawaited(
       _speak(
         value
@@ -153,6 +179,22 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
       _announceAlert(alert);
       return;
     }
+    // El semáforo va después de los peligros y antes de la narración: la
+    // interrumpe, pero no corta un aviso que Mark esté diciendo.
+    if (!_urgentSpeaking) {
+      final light = _trafficLights.take(snapshot.timestamp);
+      if (light != null) {
+        _narrator.markSpoken(snapshot.timestamp);
+        _announceAlert(
+          HazardAlert(
+            kind: HazardAlertKind.trafficLight,
+            message: light.message,
+          ),
+          heavy: light.state == TrafficLightState.red,
+        );
+        return;
+      }
+    }
     if (!_voiceFreeForNarration) return;
     final narration = _narrator.evaluate(
       snapshot: snapshot,
@@ -175,15 +217,21 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
     );
   }
 
-  void _announceAlert(HazardAlert alert) {
+  void _announceAlert(HazardAlert alert, {bool heavy = false}) {
     unawaited(switch (alert.kind) {
       HazardAlertKind.object ||
       HazardAlertKind.blocked ||
       HazardAlertKind.closeSurface => HapticFeedback.heavyImpact(),
+      _ when heavy => HapticFeedback.heavyImpact(),
       _ => HapticFeedback.mediumImpact(),
     });
     setState(() => _lastAlertText = alert.message);
     final spoken = _speak(alert.message);
+    final id = ++_urgentSpeechId;
+    _urgentSpeaking = true;
+    spoken.whenComplete(() {
+      if (id == _urgentSpeechId) _urgentSpeaking = false;
+    });
     widget.onAlert?.call(alert, spoken);
     unawaited(spoken);
   }
@@ -317,6 +365,7 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
         },
       );
       _mobilitySnapshot.value = mobility;
+      _trafficLights.observe(result.objects, mobility.timestamp);
       final assessments = _hazardScorer.assessSnapshot(mobility);
       widget.hazardTrace?.recordHazardAssessments(
         mobility,
@@ -420,6 +469,7 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
       _mobility.reset();
       _alerts.reset();
       _narrator.reset();
+      _trafficLights.reset();
       _mobilitySnapshot.value = null;
       _analysisCoordinator.suspendGeneration(_viewGeneration);
       unawaited(_cameraService.suspend());
@@ -429,6 +479,7 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
       _mobility.reset();
       _alerts.reset();
       _narrator.reset();
+      _trafficLights.reset();
       widget.fusionTrace?.startCamera(_viewGeneration);
       _analysisCoordinator.startGeneration(_viewGeneration);
       unawaited(_cameraService.resume());
@@ -675,6 +726,12 @@ List<DetectedObject> _zoneObjects(
       ..sort((a, b) => b.confidence.compareTo(a.confidence));
 
 String _objectLabel(DetectedObject object) {
+  final light = object.trafficLight?.state;
+  if (light != null && light != TrafficLightState.unknown) {
+    return light.isLit
+        ? 'semáforo en ${light.spanishLabel}'
+        : 'semáforo sin luz visible';
+  }
   final color = object.colorObservation;
   final name = spanishLabel(object.label);
   return color == null || color.spanishLabel == 'desconocido'
@@ -1141,7 +1198,11 @@ class _DetectionOverlayPainter extends CustomPainter {
       canvas.drawRRect(rounded, shadowPaint);
       canvas.drawRRect(rounded, boxPaint);
       final color = object.colorObservation;
-      final colorText = color == null
+      final light = object.trafficLight;
+      final colorText = light != null
+          ? ' · ${light.state.spanishLabel} '
+                '${(light.probability * 100).round()}%'
+          : color == null
           ? ''
           : color.spanishLabel == 'desconocido'
           ? ' · color desconocido'

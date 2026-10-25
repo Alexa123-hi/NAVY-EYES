@@ -96,6 +96,10 @@ enum HazardAlertKind {
 
   /// Pared o mueble que llena la vista: choque inminente.
   closeSurface,
+
+  /// Color del semáforo y qué hacer (red de semáforos; ver
+  /// TrafficLightAnnouncer). No lo produce [HazardAlertManager].
+  trafficLight,
 }
 
 /// Frase lista para que Mark la diga.

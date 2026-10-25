@@ -40,6 +40,10 @@ class AppVoiceCommands implements VoiceCommandHandler {
         await _home();
       case VoiceIntent.openCamera || VoiceIntent.describe:
         _open(const CameraPreviewScreen());
+      // El semáforo se mira con la cámara: se abre Explorar entorno y, en
+      // cuanto lo vea, Mark dice el color y qué hacer.
+      case VoiceIntent.trafficLight:
+        _open(const CameraPreviewScreen(lookingForTrafficLight: true));
       // «¿Dónde estoy?» abre el mapa: la pantalla de navegación ubica a la
       // persona, la muestra en el mapa y dice la dirección.
       case VoiceIntent.navigateTo || VoiceIntent.whereAmI:

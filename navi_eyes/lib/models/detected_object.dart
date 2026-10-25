@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'dart:typed_data';
 
 import 'color_observation.dart';
+import 'traffic_light_observation.dart';
 
 enum HorizontalPosition { left, center, right }
 
@@ -20,6 +21,7 @@ class DetectedObject {
     required this.relativeArea,
     required this.timestamp,
     this.colorObservation,
+    this.trafficLight,
   });
 
   final String label;
@@ -34,18 +36,24 @@ class DetectedObject {
   final DateTime timestamp;
   final ColorObservation? colorObservation;
 
-  DetectedObject copyWith({ColorObservation? colorObservation}) =>
-      DetectedObject(
-        label: label,
-        confidence: confidence,
-        boundingBox: boundingBox,
-        centerX: centerX,
-        centerY: centerY,
-        horizontalPosition: horizontalPosition,
-        relativeArea: relativeArea,
-        timestamp: timestamp,
-        colorObservation: colorObservation ?? this.colorObservation,
-      );
+  /// Solo en semáforos: color según la red neuronal de semáforos.
+  final TrafficLightObservation? trafficLight;
+
+  DetectedObject copyWith({
+    ColorObservation? colorObservation,
+    TrafficLightObservation? trafficLight,
+  }) => DetectedObject(
+    label: label,
+    confidence: confidence,
+    boundingBox: boundingBox,
+    centerX: centerX,
+    centerY: centerY,
+    horizontalPosition: horizontalPosition,
+    relativeArea: relativeArea,
+    timestamp: timestamp,
+    colorObservation: colorObservation ?? this.colorObservation,
+    trafficLight: trafficLight ?? this.trafficLight,
+  );
 }
 
 class DetectionResult {

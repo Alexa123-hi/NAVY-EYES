@@ -28,6 +28,10 @@ enum VoiceIntent {
   whichScreen,
   openCamera,
   describe,
+
+  /// «¿Cómo está el semáforo?», «¿puedo cruzar?»: el color del semáforo que
+  /// ve la cámara y qué hacer.
+  trafficLight,
   back,
   home,
   help,
@@ -129,6 +133,13 @@ VoiceCommand parseVoiceCommand(String heard) {
     r'activar)\b.*\b(avisos|alertas|obstaculos)\b',
   )) {
     return of(VoiceIntent.unmuteAlerts);
+  }
+
+  // El semáforo, antes de «ya» (callarse) y de «qué hay frente a mí»:
+  // «¿ya puedo cruzar?», «¿qué color tiene el semáforo de enfrente?».
+  if (has(r'\bsemaforos?\b') ||
+      has(r'\b(puedo|podemos|se puede) (cruzar|pasar)\b')) {
+    return of(VoiceIntent.trafficLight);
   }
 
   // «Mark, para»: que se calle (sobre todo para interrumpirlo).

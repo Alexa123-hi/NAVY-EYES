@@ -529,6 +529,7 @@ class _NavigationScreenState extends State<NavigationScreen>
       // Órdenes de la cámara incrustada. Sin navegación activa no hay cámara
       // aquí: «qué hay frente a mí» abre Explorar entorno como siempre.
       case VoiceIntent.describe ||
+          VoiceIntent.trafficLight ||
           VoiceIntent.muteAlerts ||
           VoiceIntent.unmuteAlerts:
         final camera = _cameraKey.currentState;

@@ -10,6 +10,7 @@ import '../../config/detection_config.dart';
 import '../../models/color_observation.dart';
 import '../../models/detected_object.dart';
 import '../color/color_analyzer.dart';
+import '../traffic_light/traffic_light_classifier.dart';
 import 'detection_math.dart';
 import 'litert_inference_bridge.dart';
 import 'yolo_output_decoder.dart';
@@ -23,11 +24,14 @@ class ObjectDetectionService {
     this.onFatalError,
     YoloInferenceBridge? inferenceBridge,
     ColorAnalyzer colorAnalyzer = const ColorAnalyzer(),
+    Future<TrafficLightClassifier> Function()? loadTrafficLightClassifier,
   }) : assert(confidenceThreshold >= 0 && confidenceThreshold <= 1),
        assert(leftBoundary >= 0 && leftBoundary < rightBoundary),
        assert(rightBoundary <= 1),
        _inferenceBridge = inferenceBridge ?? LiteRtInferenceBridge(),
-       _colorAnalyzer = colorAnalyzer;
+       _colorAnalyzer = colorAnalyzer,
+       _loadTrafficLightClassifier =
+           loadTrafficLightClassifier ?? TrafficLightClassifier.load;
 
   final double confidenceThreshold;
   final double leftBoundary;
@@ -36,6 +40,10 @@ class ObjectDetectionService {
   final ValueChanged<String>? onFatalError;
   final YoloInferenceBridge _inferenceBridge;
   final ColorAnalyzer _colorAnalyzer;
+  final Future<TrafficLightClassifier> Function() _loadTrafficLightClassifier;
+
+  /// Red de semáforos; si no carga, los semáforos se detectan sin color.
+  TrafficLightClassifier? _trafficLightClassifier;
   bool _modelReady = false;
   bool _isInitializing = false;
   bool _isRunning = false;
@@ -66,6 +74,16 @@ class ObjectDetectionService {
     _isInitializing = true;
     try {
       await _inferenceBridge.initializeModel();
+      try {
+        _trafficLightClassifier ??= await _loadTrafficLightClassifier();
+      } catch (error, stackTrace) {
+        developer.log(
+          'No se pudo cargar la red de semáforos; se sigue sin color.',
+          name: 'NAVI-EYES.TrafficLight',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
       _modelReady = true;
       _inputBuffer = Float32List(
         DetectionConfig.inputSize * DetectionConfig.inputSize * 3,
@@ -178,6 +196,7 @@ class ObjectDetectionService {
         imageWidth: preprocessing.geometry.frameWidth,
         imageHeight: preprocessing.geometry.frameHeight,
         analyzer: _colorAnalyzer,
+        trafficLightClassifier: _trafficLightClassifier,
       );
       colorWatch.stop();
       _maybeLogColors(objects);
@@ -501,6 +520,9 @@ class ObjectDetectionService {
   }
 }
 
+/// Color general de cada objeto; los semáforos no pasan por el analizador
+/// general sino por la red de semáforos ([trafficLightClassifier]), que dice si
+/// está en rojo, amarillo, verde o sin luz.
 @visibleForTesting
 List<DetectedObject> associateColorsWithDetections({
   required List<DetectedObject> objects,
@@ -508,10 +530,10 @@ List<DetectedObject> associateColorsWithDetections({
   required int imageWidth,
   required int imageHeight,
   ColorAnalyzer analyzer = const ColorAnalyzer(),
+  TrafficLightClassifier? trafficLightClassifier,
 }) {
   return objects
       .map((object) {
-        if (object.label == 'traffic light') return object;
         final box = object.boundingBox;
         final hasUsableGeometry =
             box.left.isFinite &&
@@ -524,6 +546,19 @@ List<DetectedObject> associateColorsWithDetections({
             box.bottom > 0 &&
             box.left < 1 &&
             box.top < 1;
+        if (object.label == 'traffic light') {
+          if (trafficLightClassifier == null || !hasUsableGeometry) {
+            return object;
+          }
+          return object.copyWith(
+            trafficLight: trafficLightClassifier.classifyBox(
+              orientedRgb: orientedRgb,
+              imageWidth: imageWidth,
+              imageHeight: imageHeight,
+              box: box,
+            ),
+          );
+        }
         if (!hasUsableGeometry) return object;
         final observation = analyzer.analyze(
           rgbBytes: orientedRgb,
