@@ -52,6 +52,10 @@ class YoloOutputDecoder {
     double inputWidth = 640,
     double inputHeight = 640,
     bool applyClassFilter = true,
+
+    /// Umbral propio de algunas clases (índice COCO → umbral); las demás usan
+    /// [confidenceThreshold].
+    Map<int, double> classConfidenceThresholds = const {},
   }) {
     final channelCount = classCount + 4;
     if (output.length != channelCount * candidateCount) {
@@ -77,7 +81,10 @@ class YoloOutputDecoder {
           bestClass = classIndex;
         }
       }
-      if (bestScore < confidenceThreshold) continue;
+      if (bestScore <
+          (classConfidenceThresholds[bestClass] ?? confidenceThreshold)) {
+        continue;
+      }
       if (applyClassFilter && !DetectionClassFilter.allows(labels[bestClass])) {
         continue;
       }

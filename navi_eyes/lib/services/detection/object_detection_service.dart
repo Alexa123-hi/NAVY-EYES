@@ -45,6 +45,10 @@ class ObjectDetectionService {
   /// Red de semáforos; si no carga, los semáforos se detectan sin color.
   TrafficLightClassifier? _trafficLightClassifier;
   bool _modelReady = false;
+
+  /// Cuenta las inferencias: el zoom de semáforos corre una de cada
+  /// [DetectionConfig.trafficLightZoomEvery].
+  int _inferenceTurn = 0;
   bool _isInitializing = false;
   bool _isRunning = false;
   bool _isDisposed = false;
@@ -180,15 +184,31 @@ class ObjectDetectionService {
         labels: yoloCocoLabels,
         inputWidth: DetectionConfig.inputSize.toDouble(),
         inputHeight: DetectionConfig.inputSize.toDouble(),
+        classConfidenceThresholds: const {
+          DetectionConfig.trafficLightClassIndex:
+              DetectionConfig.trafficLightConfidenceThreshold,
+        },
       );
       decodeWatch.stop();
       final boundingBoxWatch = Stopwatch()..start();
-      final geometryObjects = _toDetectedObjects(
+      final timestamp = DateTime.now();
+      var geometryObjects = _toDetectedObjects(
         detections,
         preprocessing.geometry,
-        DateTime.now(),
+        timestamp,
       );
       boundingBoxWatch.stop();
+      if (_inferenceTurn++ % DetectionConfig.trafficLightZoomEvery == 0) {
+        geometryObjects = mergeTrafficLights(
+          geometryObjects,
+          await _zoomedTrafficLights(
+            preprocessing.orientedRgb,
+            preprocessing.geometry.frameWidth,
+            preprocessing.geometry.frameHeight,
+            timestamp,
+          ),
+        );
+      }
       final colorWatch = Stopwatch()..start();
       final objects = associateColorsWithDetections(
         objects: geometryObjects,
@@ -276,6 +296,92 @@ class ObjectDetectionService {
       _isRunning = false;
       if (_disposeRequested) await _closeRuntime();
     }
+  }
+
+  /// Pasa por YOLO, ampliadas, las regiones de arriba del frame
+  /// ([DetectionConfig.trafficLightZoomRegions]) y devuelve solo los
+  /// semáforos, en coordenadas del frame completo. Los semáforos lejanos se ven
+  /// pequeños: ampliados, YOLO encuentra muchos más.
+  Future<List<DetectedObject>> _zoomedTrafficLights(
+    Uint8List orientedRgb,
+    int frameWidth,
+    int frameHeight,
+    DateTime timestamp,
+  ) async {
+    final input = _inputBuffer;
+    if (input == null) return const [];
+    final size = DetectionConfig.inputSize;
+    final found = <DetectedObject>[];
+    for (final region in DetectionConfig.trafficLightZoomRegions) {
+      final x0 = (region[0] * frameWidth).round();
+      final y0 = (region[1] * frameHeight).round();
+      final w = (region[2] * frameWidth).round() - x0;
+      final h = (region[3] * frameHeight).round() - y0;
+      if (w < 8 || h < 8) continue;
+      final geometry = LetterboxTransform.fromFrame(
+        frameWidth: w,
+        frameHeight: h,
+        inputWidth: size,
+        inputHeight: size,
+      );
+      fillLetterboxedInput(
+        input,
+        orientedRgb,
+        frameWidth: frameWidth,
+        regionLeft: x0,
+        regionTop: y0,
+        geometry: geometry,
+      );
+      final result = await _inferenceBridge.runInference(input);
+      final detections = YoloOutputDecoder.decode(
+        result.output,
+        classCount: DetectionConfig.classCount,
+        candidateCount: DetectionConfig.candidateCount,
+        confidenceThreshold: DetectionConfig.trafficLightConfidenceThreshold,
+        iouThreshold: DetectionConfig.iouThreshold,
+        maximumDetections: DetectionConfig.maximumDetections,
+        labels: yoloCocoLabels,
+        inputWidth: size.toDouble(),
+        inputHeight: size.toDouble(),
+      );
+      for (final detection in detections) {
+        if (detection.classIndex != DetectionConfig.trafficLightClassIndex) {
+          continue;
+        }
+        final pixels = geometry.tensorPixelBoxToFramePixels(
+          Rect.fromLTRB(
+            detection.left,
+            detection.top,
+            detection.right,
+            detection.bottom,
+          ),
+        );
+        final box = DetectionMath.normalizedBox(
+          left: (x0 + pixels.left) / frameWidth,
+          top: (y0 + pixels.top) / frameHeight,
+          right: (x0 + pixels.right) / frameWidth,
+          bottom: (y0 + pixels.bottom) / frameHeight,
+        );
+        if (!isValidNormalizedBoundingBox(box)) continue;
+        found.add(
+          DetectedObject(
+            label: 'traffic light',
+            confidence: detection.confidence.clamp(0.0, 1.0),
+            boundingBox: box,
+            centerX: box.center.dx,
+            centerY: box.center.dy,
+            horizontalPosition: DetectionMath.horizontalPosition(
+              box.center.dx,
+              leftBoundary: leftBoundary,
+              rightBoundary: rightBoundary,
+            ),
+            relativeArea: DetectionMath.relativeArea(box),
+            timestamp: timestamp,
+          ),
+        );
+      }
+    }
+    return found;
   }
 
   bool _shouldLogDiagnostics() {
@@ -574,6 +680,68 @@ List<DetectedObject> associateColorsWithDetections({
         return object.copyWith(colorObservation: observation);
       })
       .toList(growable: false);
+}
+
+/// Copia al tensor de YOLO (NCHW, 0..1, relleno gris 114) una región del frame
+/// RGB orientado, con letterbox, igual que el preprocesamiento del frame
+/// completo.
+@visibleForTesting
+void fillLetterboxedInput(
+  Float32List input,
+  Uint8List orientedRgb, {
+  required int frameWidth,
+  required int regionLeft,
+  required int regionTop,
+  required LetterboxTransform geometry,
+}) {
+  final size = geometry.inputWidth;
+  final planeSize = size * size;
+  input.fillRange(0, input.length, 114 / 255);
+  for (var targetY = 0; targetY < geometry.resizedHeight; targetY++) {
+    final sourceY =
+        regionTop + targetY * geometry.frameHeight ~/ geometry.resizedHeight;
+    final outputY = targetY + geometry.padTop;
+    for (var targetX = 0; targetX < geometry.resizedWidth; targetX++) {
+      final sourceX =
+          regionLeft + targetX * geometry.frameWidth ~/ geometry.resizedWidth;
+      final rgbIndex = (sourceY * frameWidth + sourceX) * 3;
+      final tensorIndex = outputY * size + targetX + geometry.padLeft;
+      input[tensorIndex] = orientedRgb[rgbIndex] / 255;
+      input[planeSize + tensorIndex] = orientedRgb[rgbIndex + 1] / 255;
+      input[2 * planeSize + tensorIndex] = orientedRgb[rgbIndex + 2] / 255;
+    }
+  }
+}
+
+/// Suma a los objetos del frame completo los semáforos encontrados con zoom.
+/// Si un semáforo ya estaba (se solapan), se queda el de mayor confianza.
+@visibleForTesting
+List<DetectedObject> mergeTrafficLights(
+  List<DetectedObject> objects,
+  List<DetectedObject> zoomed,
+) {
+  final merged = [...objects];
+  for (final light in zoomed) {
+    final overlapping = merged.indexWhere(
+      (o) =>
+          o.label == 'traffic light' &&
+          _boxIou(o.boundingBox, light.boundingBox) >
+              DetectionConfig.iouThreshold,
+    );
+    if (overlapping < 0) {
+      merged.add(light);
+    } else if (light.confidence > merged[overlapping].confidence) {
+      merged[overlapping] = light;
+    }
+  }
+  return merged;
+}
+
+double _boxIou(Rect a, Rect b) {
+  final intersection = a.intersect(b);
+  if (intersection.width <= 0 || intersection.height <= 0) return 0;
+  final i = intersection.width * intersection.height;
+  return i / (a.width * a.height + b.width * b.height - i);
 }
 
 @visibleForTesting

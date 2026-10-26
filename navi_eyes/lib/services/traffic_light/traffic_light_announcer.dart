@@ -6,10 +6,11 @@ class TrafficLightAnnouncerConfig {
     this.stableObservations = 2,
     this.repeatAfter = const Duration(seconds: 20),
     this.forgetAfter = const Duration(seconds: 6),
+    this.missingTolerance = const Duration(milliseconds: 1500),
   });
 
-  /// Inferencias seguidas con el mismo color antes de decirlo (~0,9 s con
-  /// YOLO cada 450 ms): un solo cuadro mal clasificado no se anuncia.
+  /// Observaciones con el mismo estado antes de decirlo (~0,9 s con YOLO cada
+  /// 450 ms): un solo cuadro mal clasificado no se anuncia.
   final int stableObservations;
 
   /// Si el semáforo sigue igual, se recuerda cada este tiempo.
@@ -18,29 +19,45 @@ class TrafficLightAnnouncerConfig {
   /// Sin ver un semáforo encendido este tiempo, se olvida el último anuncio:
   /// el próximo que aparezca se dice aunque tenga el mismo color.
   final Duration forgetAfter;
+
+  /// Cuadros sueltos sin semáforo (el zoom corre en ciclos alternos, o YOLO lo
+  /// pierde un momento) no reinician la racha si duran menos que esto.
+  final Duration missingTolerance;
 }
 
 /// Lo que Mark dirá del semáforo.
 class TrafficLightAnnouncement {
   const TrafficLightAnnouncement({
     required this.state,
+    required this.pedestrian,
     required this.message,
     required this.changed,
+    this.conflict = false,
   });
 
   final TrafficLightState state;
+  final bool pedestrian;
   final String message;
 
   /// El semáforo cambió de color desde el último anuncio.
   final bool changed;
+
+  /// Se ven luces rojas y verdes a la vez en la misma zona: se pide esperar.
+  final bool conflict;
 }
+
+typedef _Key = ({TrafficLightState state, bool pedestrian, bool conflict});
 
 /// Decide cuándo anunciar el semáforo que tiene la persona delante.
 ///
-/// - Se elige el semáforo encendido más relevante: el del frente y, entre
-///   varios, el más grande (el más cercano).
-/// - Solo se anuncia un color estable ([TrafficLightAnnouncerConfig.stableObservations]).
-/// - Se vuelve a anunciar si cambia de color o, si sigue igual, cada
+/// - Se elige el semáforo encendido más relevante: el peatonal antes que el
+///   vehicular (es el que le corresponde a quien camina), el del frente y,
+///   entre varios, el más grande (el más cercano).
+/// - Si en la misma zona hay luces rojas y verdes encendidas a la vez (p. ej.
+///   el semáforo de carros en verde junto al peatonal en rojo), no se dice
+///   «es tu turno»: se pide esperar por precaución.
+/// - Solo se anuncia un estado estable ([TrafficLightAnnouncerConfig.stableObservations]).
+/// - Se vuelve a anunciar si cambia de color o de tipo o, si sigue igual, cada
 ///   [TrafficLightAnnouncerConfig.repeatAfter].
 /// - Nunca dice que es seguro cruzar: con verde pide cruzar con precaución.
 class TrafficLightAnnouncer {
@@ -48,17 +65,21 @@ class TrafficLightAnnouncer {
 
   final TrafficLightAnnouncerConfig config;
 
-  TrafficLightState? _candidate;
+  _Key? _candidate;
   HorizontalPosition? _candidatePosition;
   int _streak = 0;
-  TrafficLightState? _announced;
+  _Key? _announced;
   DateTime? _announcedAt;
   DateTime? _lastLitSeen;
   DetectedObject? _current;
+  bool _currentConflict = false;
 
   /// El semáforo encendido que se está siguiendo (estable o no), para
   /// responder «¿cómo está el semáforo?».
   DetectedObject? get current => _current;
+
+  /// Si el semáforo que se sigue tiene al lado luces del color contrario.
+  bool get currentConflict => _currentConflict;
 
   void reset() {
     _candidate = null;
@@ -68,17 +89,22 @@ class TrafficLightAnnouncer {
     _announcedAt = null;
     _lastLitSeen = null;
     _current = null;
+    _currentConflict = false;
   }
 
   /// Se llama con cada resultado de YOLO.
   void observe(List<DetectedObject> objects, DateTime now) {
     final main = mainTrafficLight(objects);
-    final state = main?.trafficLight?.state;
-    if (main == null || state == null || !state.isLit) {
-      _current = null;
-      _candidate = null;
-      _streak = 0;
+    final light = main?.trafficLight;
+    if (main == null || light == null || !light.state.isLit) {
       final lastSeen = _lastLitSeen;
+      if (lastSeen == null ||
+          now.difference(lastSeen) > config.missingTolerance) {
+        _current = null;
+        _currentConflict = false;
+        _candidate = null;
+        _streak = 0;
+      }
       if (lastSeen != null && now.difference(lastSeen) > config.forgetAfter) {
         _announced = null;
         _announcedAt = null;
@@ -86,51 +112,75 @@ class TrafficLightAnnouncer {
       }
       return;
     }
+    final conflict = hasConflictingLights(objects, main);
+    final _Key key = (
+      state: conflict ? TrafficLightState.red : light.state,
+      pedestrian: light.pedestrian,
+      conflict: conflict,
+    );
     _current = main;
+    _currentConflict = conflict;
     _lastLitSeen = now;
-    _streak = state == _candidate ? _streak + 1 : 1;
-    _candidate = state;
+    _streak = key == _candidate ? _streak + 1 : 1;
+    _candidate = key;
     _candidatePosition = main.horizontalPosition;
   }
 
   /// El anuncio pendiente, si toca; al devolverlo se da por dicho.
   TrafficLightAnnouncement? take(DateTime now) {
-    final state = _candidate;
-    if (state == null || _streak < config.stableObservations) return null;
+    final key = _candidate;
+    if (key == null || _streak < config.stableObservations) return null;
     final announcedAt = _announcedAt;
-    final changed = _announced != null && _announced != state;
+    final previous = _announced;
+    // «Cambió» solo si es el mismo tipo de semáforo con otro color.
+    final changed =
+        previous != null &&
+        !key.conflict &&
+        !previous.conflict &&
+        previous.pedestrian == key.pedestrian &&
+        previous.state != key.state;
     final due =
-        _announced != state ||
+        previous != key ||
         announcedAt == null ||
         now.difference(announcedAt) >= config.repeatAfter;
     if (!due) return null;
-    _announced = state;
+    _announced = key;
     _announcedAt = now;
+    final position = _candidatePosition ?? HorizontalPosition.center;
     return TrafficLightAnnouncement(
-      state: state,
-      message: trafficLightMessage(
-        state,
-        _candidatePosition ?? HorizontalPosition.center,
-        changed: changed,
-      ),
+      state: key.state,
+      pedestrian: key.pedestrian,
+      conflict: key.conflict,
+      message: key.conflict
+          ? conflictingLightsMessage(position)
+          : trafficLightMessage(
+              key.state,
+              position,
+              changed: changed,
+              pedestrian: key.pedestrian,
+            ),
       changed: changed,
     );
   }
 }
 
-/// El semáforo encendido que importa: los del frente primero y, entre ellos,
-/// el más grande (el más cercano). Null si no hay ninguno encendido.
+/// El semáforo encendido que importa: los peatonales primero, luego los del
+/// frente y, entre ellos, el más grande (el más cercano). Null si no hay
+/// ninguno encendido.
 DetectedObject? mainTrafficLight(List<DetectedObject> objects) {
   DetectedObject? best;
   double bestScore = -1;
   for (final object in objects) {
-    final state = object.trafficLight?.state;
-    if (object.label != 'traffic light' || state == null || !state.isLit) {
+    final light = object.trafficLight;
+    if (object.label != 'traffic light' ||
+        light == null ||
+        !light.state.isLit) {
       continue;
     }
     final score =
         object.relativeArea *
-        (object.horizontalPosition == HorizontalPosition.center ? 2 : 1);
+        (object.horizontalPosition == HorizontalPosition.center ? 2 : 1) *
+        (light.pedestrian ? 4 : 1);
     if (score > bestScore) {
       best = object;
       bestScore = score;
@@ -139,20 +189,58 @@ DetectedObject? mainTrafficLight(List<DetectedObject> objects) {
   return best;
 }
 
+/// En la zona del semáforo principal se ven a la vez luces rojas y verdes
+/// encendidas. Pasa en las esquinas (carros en verde, peatones en rojo) y la
+/// red puede confundir el tipo de semáforo: ante la duda, se pide esperar.
+bool hasConflictingLights(List<DetectedObject> objects, DetectedObject main) {
+  var red = false, green = false;
+  for (final object in objects) {
+    final light = object.trafficLight;
+    if (object.label != 'traffic light' ||
+        light == null ||
+        object.horizontalPosition != main.horizontalPosition) {
+      continue;
+    }
+    if (light.state == TrafficLightState.red) red = true;
+    if (light.state == TrafficLightState.green) green = true;
+  }
+  return red && green;
+}
+
+String _where(HorizontalPosition position) => switch (position) {
+  HorizontalPosition.left => ' a tu izquierda',
+  HorizontalPosition.center => ' al frente',
+  HorizontalPosition.right => ' a tu derecha',
+};
+
+/// Frase cuando hay luces rojas y verdes a la vez.
+String conflictingLightsMessage(HorizontalPosition position) =>
+    'Veo semáforos en rojo y en verde${_where(position)}. Por precaución, '
+    'espera y escucha el tráfico antes de cruzar.';
+
 /// Frase con el color del semáforo y qué hacer.
 String trafficLightMessage(
   TrafficLightState state,
   HorizontalPosition position, {
   bool changed = false,
+  bool pedestrian = false,
 }) {
-  final where = switch (position) {
-    HorizontalPosition.left => ' a tu izquierda',
-    HorizontalPosition.center => ' al frente',
-    HorizontalPosition.right => ' a tu derecha',
-  };
+  final where = _where(position);
+  final kind = pedestrian ? 'semáforo peatonal' : 'semáforo de carros';
   final opening = changed
-      ? 'El semáforo$where cambió a ${state.spanishLabel}.'
-      : 'Semáforo en ${state.spanishLabel}$where.';
+      ? 'El $kind$where cambió a ${state.spanishLabel}.'
+      : '${kind[0].toUpperCase()}${kind.substring(1)} en '
+            '${state.spanishLabel}$where.';
+  if (pedestrian) {
+    return switch (state) {
+      TrafficLightState.red =>
+        '$opening Espera, todavía no es tu turno de cruzar.',
+      TrafficLightState.green =>
+        '$opening Es tu turno de cruzar: hazlo con precaución, escucha el '
+            'tráfico, atento a los carros que giran, y usa tu bastón.',
+      _ => opening,
+    };
+  }
   return switch (state) {
     TrafficLightState.red => '$opening Detente y espera, no cruces todavía.',
     TrafficLightState.yellow =>
@@ -165,11 +253,19 @@ String trafficLightMessage(
 }
 
 /// Respuesta a «¿cómo está el semáforo?» con lo que se ve ahora.
-String trafficLightStatusMessage(DetectedObject? light) {
-  final state = light?.trafficLight?.state;
-  if (light == null || state == null || !state.isLit) {
+String trafficLightStatusMessage(
+  DetectedObject? light, {
+  bool conflict = false,
+}) {
+  final observation = light?.trafficLight;
+  if (light == null || observation == null || !observation.state.isLit) {
     return 'No veo un semáforo encendido ahora. Apunta el teléfono hacia el '
         'frente, un poco hacia arriba, y quédate quieto un momento.';
   }
-  return trafficLightMessage(state, light.horizontalPosition);
+  if (conflict) return conflictingLightsMessage(light.horizontalPosition);
+  return trafficLightMessage(
+    observation.state,
+    light.horizontalPosition,
+    pedestrian: observation.pedestrian,
+  );
 }

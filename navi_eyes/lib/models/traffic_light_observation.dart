@@ -1,4 +1,4 @@
-/// Estado de un semáforo vehicular según la red neuronal del curso.
+/// Estado de un semáforo según la red neuronal del curso.
 enum TrafficLightState { red, yellow, green, off, unknown }
 
 extension TrafficLightStateLabel on TrafficLightState {
@@ -19,16 +19,30 @@ extension TrafficLightStateLabel on TrafficLightState {
 
 /// Resultado de la red sobre el recorte de un semáforo detectado por YOLO.
 ///
-/// [probabilities] son las salidas sigmoide de la red en el orden
-/// rojo, amarillo, verde, apagado; [probability] es la de [state].
+/// [pedestrian] distingue el semáforo peatonal (muñeco) del vehicular
+/// (círculos). [probabilities] son las salidas de la red en el orden del
+/// modelo: rojo, amarillo, verde, apagado, peatonal rojo, peatonal verde;
+/// [probability] es la de la clase elegida.
 class TrafficLightObservation {
   const TrafficLightObservation({
     required this.state,
     required this.probability,
     required this.probabilities,
+    this.pedestrian = false,
   });
 
   final TrafficLightState state;
+  final bool pedestrian;
   final double probability;
   final List<double> probabilities;
+
+  /// «semáforo peatonal en rojo», «semáforo en verde», «semáforo sin luz».
+  String get spanishDescription {
+    final kind = pedestrian ? 'semáforo peatonal' : 'semáforo';
+    return switch (state) {
+      TrafficLightState.off => 'semáforo sin luz visible',
+      TrafficLightState.unknown => kind,
+      _ => '$kind en ${state.spanishLabel}',
+    };
+  }
 }

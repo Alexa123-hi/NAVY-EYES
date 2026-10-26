@@ -11,8 +11,9 @@ import 'package:navi_eyes/services/traffic_light/traffic_light_classifier.dart';
 
 import 'support/mobility_fixtures.dart';
 
-/// 12 recortes de dataset_semaforos_colombia/prueba (3 por clase) con las
-/// características y salidas que da el cuaderno de Python.
+/// 12 recortes de dataset_semaforos_colombia/prueba (2 por clase) con las
+/// características (del recorte y de su espejo) y salidas que da el cuaderno
+/// de Python.
 const _fixtures = 'test/fixtures/semaforo';
 
 ({Uint8List rgb, int width, int height}) _png(String name) {
@@ -55,7 +56,21 @@ void main() {
             reason: 'característica $i',
           );
         }
-        final output = classifier.predict(features);
+        final mirrored = classifier.features(
+          TrafficLightClassifier.mirror(image.rgb, image.width, image.height),
+          image.width,
+          image.height,
+        );
+        final expectedMirrored = (c['caracteristicas_espejo'] as List)
+            .cast<num>();
+        for (var i = 0; i < mirrored.length; i++) {
+          expect(
+            mirrored[i],
+            closeTo(expectedMirrored[i], 1e-3),
+            reason: 'característica $i del espejo',
+          );
+        }
+        final output = classifier.predictAveraged(features, mirrored);
         final expectedOutput = (c['probabilidades'] as List).cast<num>();
         for (var i = 0; i < output.length; i++) {
           expect(output[i], closeTo(expectedOutput[i], 1e-3));
@@ -64,13 +79,13 @@ void main() {
     }
   });
 
-  test('el asset declarado en pubspec carga con 4 clases', () async {
+  test('el asset declarado en pubspec carga con 6 clases', () async {
     final loaded = await TrafficLightClassifier.load();
-    final red = cases.firstWhere((c) => c['color'] == 'rojo');
+    final red = cases.firstWhere((c) => c['clase'] == 'rojo');
     final image = _png(red['archivo'] as String);
     expect(
       loaded.classify(image.rgb, image.width, image.height).probabilities,
-      hasLength(4),
+      hasLength(6),
     );
   });
 
@@ -78,7 +93,7 @@ void main() {
     // El recorte de un semáforo en rojo pegado en el centro de un frame gris:
     // la caja de YOLO es el recorte sin el margen.
     final red = cases.firstWhere(
-      (c) => c['color'] == 'rojo' && (c['probabilidades'] as List)[0] > 0.9,
+      (c) => c['clase'] == 'rojo' && (c['probabilidades'] as List)[0] > 0.9,
     );
     final light = _png(red['archivo'] as String);
     const frameW = 200, frameH = 300;

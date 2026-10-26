@@ -11,14 +11,18 @@ import 'support/mobility_fixtures.dart';
 const _front = Rect.fromLTRB(0.45, 0.1, 0.55, 0.35);
 const _left = Rect.fromLTRB(0.05, 0.1, 0.2, 0.4);
 
-DetectedObject _light(TrafficLightState state, {Rect box = _front}) =>
-    detected('traffic light', box).copyWith(
-      trafficLight: TrafficLightObservation(
-        state: state,
-        probability: 0.95,
-        probabilities: const [],
-      ),
-    );
+DetectedObject _light(
+  TrafficLightState state, {
+  Rect box = _front,
+  bool pedestrian = false,
+}) => detected('traffic light', box).copyWith(
+  trafficLight: TrafficLightObservation(
+    state: state,
+    pedestrian: pedestrian,
+    probability: 0.95,
+    probabilities: const [],
+  ),
+);
 
 void main() {
   group('TrafficLightAnnouncer', () {
@@ -103,6 +107,92 @@ void main() {
     expect(mainTrafficLight([_light(TrafficLightState.off)]), isNull);
   });
 
+  group('semáforos peatonales', () {
+    test('el peatonal tiene prioridad sobre el vehicular', () {
+      final cars = _light(TrafficLightState.green);
+      final walk = _light(
+        TrafficLightState.red,
+        box: const Rect.fromLTRB(0.45, 0.35, 0.55, 0.5),
+        pedestrian: true,
+      );
+      expect(mainTrafficLight([cars, walk]), same(walk));
+    });
+
+    test('anuncia el peatonal en verde con turno de cruzar y precaución', () {
+      final a = TrafficLightAnnouncer()
+        ..observe([_light(TrafficLightState.green, pedestrian: true)], at(0))
+        ..observe([_light(TrafficLightState.green, pedestrian: true)], at(450));
+      final announcement = a.take(at(450))!;
+      expect(announcement.pedestrian, isTrue);
+      expect(announcement.message, contains('Semáforo peatonal en verde'));
+      expect(announcement.message, contains('precaución'));
+    });
+
+    test('peatonal en rojo: esperar', () {
+      expect(
+        trafficLightMessage(
+          TrafficLightState.red,
+          HorizontalPosition.center,
+          pedestrian: true,
+        ),
+        contains('Espera'),
+      );
+    });
+
+    test('pasar de vehicular a peatonal no se dice como cambio de color', () {
+      final a = TrafficLightAnnouncer();
+      for (final ms in [0, 450]) {
+        a.observe([_light(TrafficLightState.red)], at(ms));
+      }
+      a.take(at(450));
+      for (final ms in [900, 1350]) {
+        a.observe([_light(TrafficLightState.red, pedestrian: true)], at(ms));
+      }
+      final announcement = a.take(at(1350))!;
+      expect(announcement.changed, isFalse);
+      expect(announcement.message, contains('peatonal'));
+    });
+  });
+
+  group('seguridad y robustez', () {
+    test('rojo y verde a la vez en la misma zona: pide esperar', () {
+      final carros = _light(TrafficLightState.green);
+      final peatonal = _light(
+        TrafficLightState.green,
+        box: const Rect.fromLTRB(0.45, 0.35, 0.55, 0.5),
+        pedestrian: true,
+      );
+      final rojo = _light(
+        TrafficLightState.red,
+        box: const Rect.fromLTRB(0.56, 0.1, 0.6, 0.3),
+        pedestrian: true,
+      );
+      final a = TrafficLightAnnouncer()
+        ..observe([carros, peatonal, rojo], at(0))
+        ..observe([carros, peatonal, rojo], at(450));
+      final announcement = a.take(at(450))!;
+      expect(announcement.conflict, isTrue);
+      expect(announcement.message, contains('espera'));
+      expect(announcement.message, isNot(contains('turno de cruzar:')));
+    });
+
+    test('un cuadro suelto sin semáforo no reinicia la racha', () {
+      final a = TrafficLightAnnouncer()
+        ..observe([_light(TrafficLightState.red)], at(0))
+        ..observe(const [], at(450))
+        ..observe([_light(TrafficLightState.red)], at(900));
+      expect(a.take(at(900)), isNotNull);
+    });
+
+    test('sin semáforo más de 1,5 s sí se reinicia', () {
+      final a = TrafficLightAnnouncer()
+        ..observe([_light(TrafficLightState.red)], at(0))
+        ..observe(const [], at(2000))
+        ..observe([_light(TrafficLightState.red)], at(2450));
+      expect(a.take(at(2450)), isNull);
+    });
+  });
+
   test('ningún mensaje dice que es seguro cruzar', () {
     for (final state in [
       TrafficLightState.red,
@@ -110,9 +200,15 @@ void main() {
       TrafficLightState.green,
     ]) {
       for (final position in HorizontalPosition.values) {
-        final message = trafficLightMessage(state, position).toLowerCase();
-        expect(message, isNot(contains('seguro')));
-        expect(message, isNot(contains('libre')));
+        for (final pedestrian in [false, true]) {
+          final message = trafficLightMessage(
+            state,
+            position,
+            pedestrian: pedestrian,
+          ).toLowerCase();
+          expect(message, isNot(contains('seguro')));
+          expect(message, isNot(contains('libre')));
+        }
       }
     }
     expect(
@@ -120,6 +216,10 @@ void main() {
       contains('precaución'),
     );
     expect(trafficLightStatusMessage(null), contains('No veo un semáforo'));
+    for (final position in HorizontalPosition.values) {
+      final message = conflictingLightsMessage(position).toLowerCase();
+      expect(message, isNot(contains('seguro')));
+    }
   });
 
   test('órdenes de voz sobre el semáforo', () {

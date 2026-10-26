@@ -111,7 +111,10 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
       case VoiceIntent.describe:
         _describeEnvironment();
       case VoiceIntent.trafficLight:
-        final message = trafficLightStatusMessage(_trafficLights.current);
+        final message = trafficLightStatusMessage(
+          _trafficLights.current,
+          conflict: _trafficLights.currentConflict,
+        );
         setState(() => _lastAlertText = message);
         unawaited(_speak(message));
       case VoiceIntent.muteAlerts:
@@ -726,11 +729,9 @@ List<DetectedObject> _zoneObjects(
       ..sort((a, b) => b.confidence.compareTo(a.confidence));
 
 String _objectLabel(DetectedObject object) {
-  final light = object.trafficLight?.state;
-  if (light != null && light != TrafficLightState.unknown) {
-    return light.isLit
-        ? 'semáforo en ${light.spanishLabel}'
-        : 'semáforo sin luz visible';
+  final light = object.trafficLight;
+  if (light != null && light.state != TrafficLightState.unknown) {
+    return light.spanishDescription;
   }
   final color = object.colorObservation;
   final name = spanishLabel(object.label);
@@ -1200,7 +1201,8 @@ class _DetectionOverlayPainter extends CustomPainter {
       final color = object.colorObservation;
       final light = object.trafficLight;
       final colorText = light != null
-          ? ' · ${light.state.spanishLabel} '
+          ? ' · ${light.pedestrian ? 'peatonal ' : ''}'
+                '${light.state.spanishLabel} '
                 '${(light.probability * 100).round()}%'
           : color == null
           ? ''
