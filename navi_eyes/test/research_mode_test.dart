@@ -575,12 +575,28 @@ void main() {
   test(
     'provenance fingerprints match current models/config without altering them',
     () async {
+      // Same rule as tool/update_research_provenance.py: .tflite bytes are
+      // hashed exactly; text files only get CRLF -> LF so Windows checkouts
+      // hash the same bytes Git stores.
+      List<int> fingerprintBytes(String path) {
+        final bytes = File(path).readAsBytesSync();
+        if (path.endsWith('.tflite')) return bytes;
+        final normalized = <int>[];
+        for (var i = 0; i < bytes.length; i++) {
+          if (bytes[i] == 13 && i + 1 < bytes.length && bytes[i + 1] == 10) {
+            continue;
+          }
+          normalized.add(bytes[i]);
+        }
+        return normalized;
+      }
+
       for (final entry in researchFingerprintSources.entries) {
         Stream<List<int>> input() async* {
           for (final path in entry.value) {
             yield utf8.encode(path);
             yield [0];
-            yield* File(path).openRead();
+            yield fingerprintBytes(path);
           }
         }
 
