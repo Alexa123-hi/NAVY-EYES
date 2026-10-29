@@ -25,7 +25,7 @@ class TrafficLightAnnouncerConfig {
   final Duration missingTolerance;
 }
 
-/// Lo que Mark dirá del semáforo.
+/// Lo que Ethan dirá del semáforo.
 class TrafficLightAnnouncement {
   const TrafficLightAnnouncement({
     required this.state,
@@ -48,31 +48,32 @@ class TrafficLightAnnouncement {
 
 typedef _Key = ({TrafficLightState state, bool pedestrian, bool conflict});
 
-/// Decide cuándo anunciar el semáforo que tiene la persona delante.
+/// Percepción del semáforo: cuál se tiene delante, de qué color y si su
+/// estado es estable. No decide qué decir (eso es [TrafficLightAnnouncer]);
+/// lo lleva la percepción frame a frame y queda en la escena para responder
+/// «¿cómo está el semáforo?».
 ///
 /// - Se elige el semáforo encendido más relevante: el peatonal antes que el
 ///   vehicular (es el que le corresponde a quien camina), el del frente y,
 ///   entre varios, el más grande (el más cercano).
 /// - Si en la misma zona hay luces rojas y verdes encendidas a la vez (p. ej.
-///   el semáforo de carros en verde junto al peatonal en rojo), no se dice
-///   «es tu turno»: se pide esperar por precaución.
-/// - Solo se anuncia un estado estable ([TrafficLightAnnouncerConfig.stableObservations]).
-/// - Se vuelve a anunciar si cambia de color o de tipo o, si sigue igual, cada
-///   [TrafficLightAnnouncerConfig.repeatAfter].
-/// - Nunca dice que es seguro cruzar: con verde pide cruzar con precaución.
-class TrafficLightAnnouncer {
-  TrafficLightAnnouncer([this.config = const TrafficLightAnnouncerConfig()]);
+///   el semáforo de carros en verde junto al peatonal en rojo), cuenta como
+///   conflicto (se pedirá esperar por precaución).
+class TrafficLightTracker {
+  TrafficLightTracker([this.config = const TrafficLightAnnouncerConfig()]);
 
   final TrafficLightAnnouncerConfig config;
 
   _Key? _candidate;
   HorizontalPosition? _candidatePosition;
   int _streak = 0;
-  _Key? _announced;
-  DateTime? _announcedAt;
   DateTime? _lastLitSeen;
   DetectedObject? _current;
   bool _currentConflict = false;
+
+  /// Sube cada vez que se deja de ver un semáforo encendido más de
+  /// [TrafficLightAnnouncerConfig.forgetAfter]: quien anuncia olvida lo dicho.
+  int _forgotten = 0;
 
   /// El semáforo encendido que se está siguiendo (estable o no), para
   /// responder «¿cómo está el semáforo?».
@@ -85,11 +86,10 @@ class TrafficLightAnnouncer {
     _candidate = null;
     _candidatePosition = null;
     _streak = 0;
-    _announced = null;
-    _announcedAt = null;
     _lastLitSeen = null;
     _current = null;
     _currentConflict = false;
+    _forgotten++;
   }
 
   /// Se llama con cada resultado de YOLO.
@@ -106,8 +106,7 @@ class TrafficLightAnnouncer {
         _streak = 0;
       }
       if (lastSeen != null && now.difference(lastSeen) > config.forgetAfter) {
-        _announced = null;
-        _announcedAt = null;
+        _forgotten++;
         _lastLitSeen = null;
       }
       return;
@@ -125,11 +124,61 @@ class TrafficLightAnnouncer {
     _candidate = key;
     _candidatePosition = main.horizontalPosition;
   }
+}
+
+/// Decide cuándo anunciar el semáforo que sigue un [TrafficLightTracker]
+/// (comunicación, no percepción).
+///
+/// - Solo se anuncia un estado estable ([TrafficLightAnnouncerConfig.stableObservations]).
+/// - Se vuelve a anunciar si cambia de color o de tipo o, si sigue igual, cada
+///   [TrafficLightAnnouncerConfig.repeatAfter].
+/// - Nunca dice que es seguro cruzar: con verde pide cruzar con precaución.
+///
+/// Sin tracker propio ([TrafficLightAnnouncer.new]) lleva uno dentro y se usa
+/// como antes ([observe] + [take]).
+class TrafficLightAnnouncer {
+  TrafficLightAnnouncer([
+    TrafficLightAnnouncerConfig config = const TrafficLightAnnouncerConfig(),
+  ]) : tracker = TrafficLightTracker(config);
+
+  /// Anuncia lo que percibe [tracker] (el de la percepción).
+  TrafficLightAnnouncer.forTracker(this.tracker);
+
+  final TrafficLightTracker tracker;
+
+  TrafficLightAnnouncerConfig get config => tracker.config;
+
+  _Key? _announced;
+  DateTime? _announcedAt;
+  int _forgottenSeen = 0;
+
+  DetectedObject? get current => tracker.current;
+  bool get currentConflict => tracker.currentConflict;
+
+  /// Olvida lo anunciado y lo percibido (como antes de separarlos).
+  void reset() {
+    tracker.reset();
+    _forget();
+  }
+
+  void _forget() {
+    _announced = null;
+    _announcedAt = null;
+    _forgottenSeen = tracker._forgotten;
+  }
+
+  /// Se llama con cada resultado de YOLO (si el tracker no lo alimenta ya la
+  /// percepción).
+  void observe(List<DetectedObject> objects, DateTime now) =>
+      tracker.observe(objects, now);
 
   /// El anuncio pendiente, si toca; al devolverlo se da por dicho.
   TrafficLightAnnouncement? take(DateTime now) {
-    final key = _candidate;
-    if (key == null || _streak < config.stableObservations) return null;
+    if (_forgottenSeen != tracker._forgotten) _forget();
+    final key = tracker._candidate;
+    if (key == null || tracker._streak < config.stableObservations) {
+      return null;
+    }
     final announcedAt = _announcedAt;
     final previous = _announced;
     // «Cambió» solo si es el mismo tipo de semáforo con otro color.
@@ -146,7 +195,7 @@ class TrafficLightAnnouncer {
     if (!due) return null;
     _announced = key;
     _announcedAt = now;
-    final position = _candidatePosition ?? HorizontalPosition.center;
+    final position = tracker._candidatePosition ?? HorizontalPosition.center;
     return TrafficLightAnnouncement(
       state: key.state,
       pedestrian: key.pedestrian,

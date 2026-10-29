@@ -1,3 +1,6 @@
+import 'object_words.dart';
+import 'wake_word.dart';
+
 /// Órdenes de voz que entiende NAVI-EYES.
 enum VoiceIntent {
   /// «Llévame a la biblioteca» → [VoiceCommand.place] = «la biblioteca».
@@ -29,9 +32,22 @@ enum VoiceIntent {
   openCamera,
   describe,
 
+  /// «¿Hay una persona en frente?», «¿ves alguna silla?»: si la cámara ve
+  /// esa cosa y dónde ([VoiceCommand.object]).
+  findObject,
+
   /// «¿Cómo está el semáforo?», «¿puedo cruzar?»: el color del semáforo que
   /// ve la cámara y qué hacer.
   trafficLight,
+
+  /// «Lee el texto», «léeme el texto», «lee esto», «¿qué dice ahí?»: leer en
+  /// voz alta el texto que ve la cámara (OCR bajo demanda).
+  readText,
+
+  /// «Modo oscuro», «modo claro», «cambia el tema»: el tema de la app.
+  darkTheme,
+  lightTheme,
+  toggleTheme,
   back,
   home,
   help,
@@ -58,6 +74,7 @@ class VoiceCommand {
     this.place,
     this.index,
     this.reply,
+    this.object,
   });
 
   final VoiceIntent intent;
@@ -74,6 +91,10 @@ class VoiceCommand {
   /// Respuesta libre de Gemini para [VoiceIntent.chat] (o al no entender).
   final String? reply;
 
+  /// Lo que se busca con [VoiceIntent.findObject], tal como se dijo
+  /// («persona», «sillas»).
+  final String? object;
+
   bool get isReply => const {
     VoiceIntent.yes,
     VoiceIntent.no,
@@ -85,7 +106,8 @@ class VoiceCommand {
   @override
   String toString() =>
       'VoiceCommand($intent${place != null ? ', $place' : ''}'
-      '${index != null ? ', $index' : ''})';
+      '${index != null ? ', $index' : ''}'
+      '${object != null ? ', $object' : ''})';
 }
 
 /// Convierte la frase reconocida en una [VoiceCommand].
@@ -100,6 +122,14 @@ VoiceCommand parseVoiceCommand(String heard) {
 
   VoiceCommand of(VoiceIntent intent) => VoiceCommand(intent, raw);
   bool has(String pattern) => RegExp(pattern).hasMatch(text);
+
+  // Leer el texto que ve la cámara, antes que todo: «lee el texto otra vez»
+  // no es «repetir». Solo al empezar la frase y con el verbo leer seguido de
+  // texto/esto/letrero, o «¿qué dice ahí?», para que una conversación no lo
+  // active.
+  if (_readTextRequest.hasMatch(words.join(' '))) {
+    return of(VoiceIntent.readText);
+  }
 
   // «Repíteme», «repítemela de nuevo», «repita la instrucción», «¿qué me
   // dijiste?», «¿por dónde sigo?».
@@ -135,6 +165,27 @@ VoiceCommand parseVoiceCommand(String heard) {
     return of(VoiceIntent.unmuteAlerts);
   }
 
+  // El tema, antes de las respuestas cortas: «claro» solo es «sí»; el tema
+  // pide la frase completa («modo claro», «pon el tema oscuro»).
+  if (has(
+    r'\b(modo|tema|pantalla|fondo|colores?|vista) (oscur[oa]s?|negr[oa]s?|'
+    r'nocturn[oa]|de noche)\b',
+  )) {
+    return of(VoiceIntent.darkTheme);
+  }
+  if (has(
+    r'\b(modo|tema|pantalla|fondo|colores?|vista) (clar[oa]s?|blanc[oa]s?|'
+    r'diurn[oa]|de dia)\b',
+  )) {
+    return of(VoiceIntent.lightTheme);
+  }
+  if (has(
+    r'\b(cambia|cambiar|cambiame|alterna|alternar|invierte|invertir)\b.*'
+    r'\b(tema|colores|modo de color|modo oscuro|modo claro)\b',
+  )) {
+    return of(VoiceIntent.toggleTheme);
+  }
+
   // El semáforo, antes de «ya» (callarse) y de «qué hay frente a mí»:
   // «¿ya puedo cruzar?», «¿qué color tiene el semáforo de enfrente?».
   if (has(r'\bsemaforos?\b') ||
@@ -142,7 +193,7 @@ VoiceCommand parseVoiceCommand(String heard) {
     return of(VoiceIntent.trafficLight);
   }
 
-  // «Mark, para»: que se calle (sobre todo para interrumpirlo).
+  // «Ethan, para»: que se calle (sobre todo para interrumpirlo).
   if (words.length <= 3 &&
       has(
         r'^(para|pare|parale|detente|espera|esperate|basta|ya|calla|callate|'
@@ -240,6 +291,15 @@ VoiceCommand parseVoiceCommand(String heard) {
   )) {
     return of(VoiceIntent.whereAmI);
   }
+  // «¿Hay una persona en frente?», «¿ves alguna silla?», «¿hay alguien?»:
+  // antes que «describe», solo si lo que sigue es algo que la cámara
+  // reconoce («¿qué hay en frente?» sigue siendo describir).
+  for (final match in _objectQuestion.allMatches(text)) {
+    final word = match.group(1)!;
+    if (objectLabelFor(word) != null) {
+      return VoiceCommand(VoiceIntent.findObject, raw, object: word);
+    }
+  }
   if (has(
         r'\b(que hay|que tengo|que esta)\b.*\b(frente|delante|enfrente|'
         r'adelante|alrededor|cerca)\b',
@@ -277,9 +337,31 @@ VoiceCommand parseVoiceCommand(String heard) {
   return of(VoiceIntent.unknown);
 }
 
+/// El nombre del asistente como lo deja el reconocedor (sin tildes), para
+/// aceptarlo delante de una orden («Ethan, lee el texto»).
+final _wakeNames = wakeTokens.join('|');
+
+/// «Lee el texto», «léeme el texto», «lee esto», «¿qué dice ahí?» y variantes
+/// obvias («¿me puedes leer el letrero?», «¿qué dice ese cartel?»), sobre el
+/// texto ya normalizado (sin tildes, signos ni espacios repetidos).
+final _readTextRequest = RegExp(
+  '^(?:(?:$_wakeNames|por favor|oye|hey|ey)\\s+)*'
+  r'(?:(?:me\s+)?(?:puedes|podrias|quieres)\s+)?'
+  r'(?:'
+  r'(?:lee|leeme|lea|leame|leer|leerme|leelo|me lees|lees)\s+'
+  r'(?:(?:que dice|lo que dice|lo que pone)\s+)?'
+  r'(?:(?:el|la|este|esta|ese|esa|lo)\s+)?'
+  r'(?:texto|letrero|cartel|aviso|rotulo|anuncio|esto|eso|aqui|ahi)'
+  r'|'
+  r'(?:y\s+)?que (?:dice|pone)\s+(?:ahi|aqui|alli|alla|eso|esto|'
+  r'(?:el|la|ese|esa|este|esta)\s+(?:texto|letrero|cartel|aviso|rotulo|'
+  r'anuncio|hoja|papel|placa|puerta))'
+  r')\b',
+);
+
 /// Verbos con los que se pide un destino, seguidos de la preposición.
 final _destinationPrefix = RegExp(
-  r'^(?:(?:por favor|oye|hey|mark|ok mark)\s+)*'
+  '^(?:(?:por favor|oye|hey|ok|$_wakeNames)\\s+)*'
   r'(?:(?:quiero|quisiera|necesito|me gustaria|puedes|podrias)\s+)?'
   r'(?:llevame|lleveme|llevarme|guiame|guiarme|dirigeme|ir|irme|vamos|voy|'
   r'navegar|navega|navegame|como llego|como llegar|como voy|como ir|'
@@ -354,3 +436,10 @@ String normalizeSpeech(String text) {
   }
   return buffer.toString();
 }
+
+/// «hay / ves / detectas / está» y, tras un artículo opcional, la cosa.
+final _objectQuestion = RegExp(
+  r'\b(?:hay|ves|detectas|esta|estan)\s+'
+  r'(?:(?:un|una|unos|unas|algun|alguna|algunos|algunas|el|la|los|las)\s+)?'
+  r'(\w+)',
+);

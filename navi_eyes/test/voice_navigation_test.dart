@@ -8,6 +8,7 @@ import 'package:navi_eyes/models/navigation_destination.dart' as nav;
 import 'package:navi_eyes/models/place_search_result.dart';
 import 'package:navi_eyes/screens/camera_preview_screen.dart';
 import 'package:navi_eyes/screens/navigation_screen.dart';
+import 'package:navi_eyes/services/hazard/hazard_alerts.dart';
 import 'package:navi_eyes/services/location/location_service.dart';
 import 'package:navi_eyes/services/navigation/google_maps_services.dart';
 import 'package:navi_eyes/services/navigation/navigation_coordinator.dart';
@@ -159,11 +160,11 @@ void main() {
 
     await tester.pumpWidget(NaviEyesApp(showSplash: false, voice: voice));
     await tester.pumpAndSettle();
-    expect(output.said.first, startsWith('Hola, soy Mark.'));
-    expect(find.bySemanticsLabel('Hablar con Mark'), findsOneWidget);
+    expect(output.said.first, startsWith('Hola, soy Itan.'));
+    expect(find.bySemanticsLabel('Hablar con Ethan'), findsOneWidget);
 
     // En reposo y sin escucha continua solo queda el botón pequeño.
-    expect(find.text('Toca para hablar con Mark'), findsNothing);
+    expect(find.text('Toca para hablar con Ethan'), findsNothing);
     await tester.tap(find.byIcon(Icons.mic_rounded));
     await tester.pump();
     expect(voice.activity, VoiceActivity.listening);
@@ -241,7 +242,7 @@ void main() {
     expect(find.text('Mapa de prueba'), findsOneWidget);
   });
 
-  testWidgets('el panel de Mark se oculta y aparece al llamarlo', (
+  testWidgets('el panel de Ethan se oculta y aparece al llamarlo', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -261,15 +262,15 @@ void main() {
     await tester.pumpWidget(NaviEyesApp(showSplash: false, voice: voice));
     await tester.pump(const Duration(milliseconds: 600));
     // Saludó (el panel se vio) y, terminado, se esconde tras una pausa.
-    expect(output.said.first, startsWith('Hola, soy Mark.'));
+    expect(output.said.first, startsWith('Hola, soy Itan.'));
     await tester.pump(const Duration(seconds: 2));
     await tester.pump(const Duration(milliseconds: 600));
-    expect(find.text('Di «Mark» para hablarme'), findsNothing);
+    expect(find.text('Di «Ethan» para hablarme'), findsNothing);
     expect(find.text('Te escucho…'), findsNothing);
 
     // Lo llaman: aparece escuchando.
     await tester.pump(const Duration(milliseconds: 500));
-    listener.partial('Mark');
+    listener.partial('Ethan');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Te escucho…'), findsOneWidget);
@@ -278,7 +279,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  testWidgets('Mark se presenta solo la primera vez', (tester) async {
+  testWidgets('Ethan se presenta solo la primera vez', (tester) async {
     SharedPreferences.setMockInitialValues({'voice.welcomed': true});
     final output = _Output();
     final voice = VoiceAssistant(
@@ -403,6 +404,100 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await settle();
   });
+
+  // E0 (caracterización): un aviso de obstáculo que corta una indicación
+  // reciente la repite al terminar; con la voz de la ruta silenciada, no.
+  testWidgets('tras un aviso de obstáculo se repite la indicación cortada', (
+    tester,
+  ) async {
+    final output = _Output();
+    final voice = VoiceAssistant(
+      cloud: output,
+      system: output,
+      screenReader: output,
+      listener: _Listener(),
+      cue: _Cue(),
+      beepGuard: _Beep(),
+      screenReaderActive: () => false,
+      handsFree: false,
+    );
+    final platform = _Location();
+    final coordinator = NavigationCoordinator(
+      locationService: LocationService(platform: platform),
+      routingService: FakeRoutingService(),
+    );
+    addTearDown(voice.dispose);
+    addTearDown(coordinator.dispose);
+    addTearDown(platform.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => VoiceScope(voice: voice, child: child!),
+        home: NavigationScreen(
+          coordinator: coordinator,
+          searchService: _Search(),
+          mapBuilder: (_) => const Text('Mapa de prueba'),
+          autoLocate: false,
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    coordinator.setDestination(
+      nav.NavigationDestination(
+        name: 'Biblioteca',
+        latitude: 19.43,
+        longitude: -99.13,
+      ),
+    );
+    await coordinator.requestRoute();
+    await coordinator.startNavigation();
+    await settle();
+    final camera = tester.widget<CameraPreviewScreen>(
+      find.byType(CameraPreviewScreen),
+    );
+    expect(camera.onAlert, isNotNull);
+
+    // El aviso suena encima de la indicación recién dicha.
+    final saidBefore = output.said.length;
+    final alertSpoken = Completer<void>();
+    camera.onAlert!(
+      const HazardAlert(
+        kind: HazardAlertKind.object,
+        message: 'Persona muy cerca, de frente.',
+      ),
+      alertSpoken.future,
+    );
+    await settle();
+    expect(output.said.length, saidBefore, reason: 'espera a que termine');
+    alertSpoken.complete();
+    await settle();
+    expect(output.said.length, saidBefore + 1);
+    final repeated = output.said.last;
+    expect(repeated, isNotEmpty);
+    expect(repeated, isNot(contains('Persona muy cerca')));
+
+    // Con las indicaciones silenciadas no se repite nada.
+    unawaited(voice.handleHeard('silencia las indicaciones'));
+    await settle();
+    final saidMuted = output.said.length;
+    final second = Completer<void>();
+    camera.onAlert!(
+      const HazardAlert(kind: HazardAlertKind.object, message: 'Poste.'),
+      second.future,
+    );
+    second.complete();
+    await settle();
+    expect(output.said.length, saidMuted);
+
+    unawaited(voice.handleHeard('detener navegación'));
+    await settle();
+    await tester.pumpWidget(const SizedBox());
+    await settle();
+  });
 }
 
 class _Search implements PlaceSearchService {
@@ -459,6 +554,7 @@ class _Listener implements SpeechListener {
     required void Function(String words) onWords,
     required VoiceLevelListener onLevel,
     required void Function() onEnd,
+    bool continuous = false,
   }) async {
     _onWords = onWords;
     _onEnd = onEnd;

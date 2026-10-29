@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../screens/home_screen.dart';
 import '../screens/splash_screen.dart';
+import '../services/communication/automatic_announcements.dart';
+import '../services/hazard/automatic_speech.dart';
+import '../services/navigation/navigation_session.dart';
+import '../services/ocr/text_reader.dart';
+import '../services/perception/perception_host.dart';
 import '../services/voice/voice_assistant.dart';
 import '../theme/app_theme.dart';
 import '../widgets/voice_orb.dart';
@@ -36,18 +41,55 @@ class _NaviEyesAppState extends State<NaviEyesApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   late final VoiceAssistant _voice = widget.voice ?? VoiceAssistant();
 
+  /// OCR bajo demanda; toma su frame de la percepción activa.
+  final _textReader = TextReader();
+
+  /// Una sola percepción para toda la app: las pantallas la usan con leases
+  /// y cambiar de pantalla no recarga la cámara ni los modelos.
+  late final PerceptionHost _perception = PerceptionHost(
+    textReader: _textReader,
+  );
+
+  /// Lo que la cámara dice por su cuenta, para toda la app (sus cooldowns no
+  /// se reinician al cambiar de pantalla); suena por el árbitro de Ethan.
+  late final AutomaticAnnouncements _announcements;
+
+  /// La navegación de Explorar entorno y su hoja de destino: la ruta sigue al
+  /// cerrar la búsqueda y se muestra sobre la cámara. Una sola: sus
+  /// indicaciones suenan una vez, por el árbitro de Ethan.
+  late final NavigationSession _navigation;
+  VoidCallback? _detachNavigation;
+
   @override
   void initState() {
     super.initState();
     _voice.root = AppVoiceCommands(
       voice: _voice,
       navigator: () => _navigatorKey.currentState,
+      textReader: _textReader,
+      perception: _perception,
+      theme: _themeController,
     );
+    // La preferencia guardada, salvo que se haya pedido un tema concreto.
+    if (widget.initialThemeMode == ThemeMode.system) {
+      _themeController.load();
+    }
+    _announcements = AutomaticAnnouncements(
+      host: _perception,
+      arbiter: _voice.speech,
+      voiceFree: () => voiceFreeForNarration(_voice),
+    );
+    _navigation = NavigationSession(speaker: _voice.guidanceSpeaker);
+    _detachNavigation = _announcements.attachNavigation(_navigation.recovery);
   }
 
   @override
   void dispose() {
     _themeController.dispose();
+    _detachNavigation?.call();
+    _navigation.dispose();
+    _announcements.dispose();
+    _perception.dispose();
     if (widget.voice == null) _voice.dispose();
     super.dispose();
   }
@@ -66,9 +108,21 @@ class _NaviEyesAppState extends State<NaviEyesApp> {
         controller: _themeController,
         child: VoiceScope(
           voice: _voice,
-          child: _VoiceShell(
-            voice: _voice,
-            child: child ?? const SizedBox.shrink(),
+          child: TextReaderScope(
+            reader: _textReader,
+            child: PerceptionScope(
+              host: _perception,
+              child: AnnouncementsScope(
+                announcements: _announcements,
+                child: NavigationSessionScope(
+                  session: _navigation,
+                  child: _VoiceShell(
+                    voice: _voice,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -77,8 +131,8 @@ class _NaviEyesAppState extends State<NaviEyesApp> {
   );
 }
 
-/// Pantallas y, encima, el panel flotante de Mark. El panel solo aparece
-/// cuando Mark escucha, piensa o habla; nunca en la bienvenida ni con el
+/// Pantallas y, encima, el panel flotante de Ethan. El panel solo aparece
+/// cuando Ethan escucha, piensa o habla; nunca en la bienvenida ni con el
 /// teclado abierto (quien escribe no necesita el micrófono).
 class _VoiceShell extends StatelessWidget {
   const _VoiceShell({required this.voice, required this.child});

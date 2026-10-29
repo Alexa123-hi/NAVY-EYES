@@ -1,0 +1,19 @@
+name: navi_wake_word
+description: Detector de «Itan» dentro del teléfono (Vosk + cancelador de eco) para NAVI-EYES.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.navieyes.wake_word
+        pluginClass: WakeWordPlugin

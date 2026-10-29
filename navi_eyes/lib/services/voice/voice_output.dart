@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 
 import '../../config/google_maps_config.dart';
@@ -56,6 +56,9 @@ Timer _syntheticLevels(VoiceLevelListener onLevel) {
 /// oraciones: la primera empieza a sonar mientras se descarga la siguiente.
 /// Guarda las últimas oraciones para no volver a pedirlas (las indicaciones
 /// se repiten mucho).
+///
+/// Usa solo `GOOGLE_TTS_API_KEY`: la clave del mapa no tiene permitida la
+/// API de Text-to-Speech. Si falla, la app habla con la voz del teléfono.
 class CloudTtsOutput implements VoiceOutput {
   CloudTtsOutput({
     String? apiKey,
@@ -87,12 +90,12 @@ class CloudTtsOutput implements VoiceOutput {
     final parts = splitSentences(text);
     // Si falla la primera oración se lanza el error (la app usa la voz del
     // teléfono); si falla una posterior, se termina ahí.
-    var next = _audio(parts.first);
+    var next = synthesize(parts.first);
     for (var i = 0; i < parts.length; i++) {
       final audio = await next;
       if (generation != _generation) return;
       if (i + 1 < parts.length) {
-        next = _audio(parts[i + 1]);
+        next = synthesize(parts[i + 1]);
         // Evita un error sin capturar si se detiene antes de usarlo.
         unawaited(next.then((_) {}, onError: (Object _) {}));
       }
@@ -131,7 +134,7 @@ class CloudTtsOutput implements VoiceOutput {
     if (existing != null) return existing;
     final player = _player = _playerFactory();
     // Uso «guía de navegación» (Android la trata como indicación hablada) y
-    // sin pedir el foco de audio: el micrófono que escucha «Mark» mientras
+    // sin pedir el foco de audio: el micrófono que escucha «Ethan» mientras
     // habla toma el foco, y con él el reproductor se pausaba.
     await player.setAudioContext(
       AudioContext(
@@ -145,40 +148,19 @@ class CloudTtsOutput implements VoiceOutput {
     return player;
   }
 
-  Future<Uint8List> _audio(String text) async {
+  /// Audio MP3 de [text] (público para los tests).
+  @visibleForTesting
+  Future<Uint8List> synthesize(String text) async {
     final cached = _cache.remove(text);
     if (cached != null) return _cache[text] = cached;
-    final response = await _transport
-        .postJson(
-          _endpoint,
-          headers: {
-            ...GoogleMapsConfig.headers(_apiKey),
-            HttpHeaders.contentTypeHeader: 'application/json',
-          },
-          body: {
-            'input': {'text': text},
-            'voice': {
-              'languageCode': VoiceConfig.languageCode,
-              'name': VoiceConfig.voiceName,
-            },
-            'audioConfig': {
-              'audioEncoding': 'MP3',
-              'speakingRate': VoiceConfig.speakingRate,
-            },
-          },
-        )
-        .timeout(_requestTimeout);
+    if (_apiKey.isEmpty) throw const HttpException('Cloud TTS sin clave');
+    final response = await _request(text, _apiKey);
     if (response.statusCode != 200) {
       // Sin la clave ni el texto; solo el código y el motivo de Google.
-      var reason = '';
-      try {
-        final error = (jsonDecode(response.body) as Map)['error'] as Map?;
-        reason = '${error?['status'] ?? ''}';
-      } on Object {
-        /* Cuerpo no JSON. */
-      }
       throw HttpException(
-        'Cloud TTS respondió ${response.statusCode} $reason'.trim(),
+        'Cloud TTS respondió ${response.statusCode} '
+                '${_errorReason(response.body)}'
+            .trim(),
       );
     }
     final root = jsonDecode(response.body) as Map<String, dynamic>;
@@ -187,6 +169,46 @@ class CloudTtsOutput implements VoiceOutput {
     if (_cache.length > _cacheSize) _cache.remove(_cache.keys.first);
     return audio;
   }
+
+  /// «PERMISSION_DENIED SERVICE_DISABLED», sin el mensaje (puede traer el
+  /// número del proyecto).
+  static String _errorReason(String body) {
+    try {
+      final error = (jsonDecode(body) as Map)['error'] as Map?;
+      final reasons = [
+        for (final detail in (error?['details'] as List?) ?? const [])
+          if (detail is Map && detail['reason'] != null) '${detail['reason']}',
+      ];
+      return [
+        if (error?['status'] != null) '${error!['status']}',
+        ...reasons,
+      ].join(' ');
+    } on Object {
+      return '';
+    }
+  }
+
+  Future<RoutingTransportResponse> _request(String text, String apiKey) =>
+      _transport
+          .postJson(
+            _endpoint,
+            headers: {
+              ...GoogleMapsConfig.headers(apiKey),
+              HttpHeaders.contentTypeHeader: 'application/json',
+            },
+            body: {
+              'input': {'text': text},
+              'voice': {
+                'languageCode': VoiceConfig.languageCode,
+                'name': VoiceConfig.voiceName,
+              },
+              'audioConfig': {
+                'audioEncoding': 'MP3',
+                'speakingRate': VoiceConfig.speakingRate,
+              },
+            },
+          )
+          .timeout(_requestTimeout);
 
   @override
   Future<void> stop() async {

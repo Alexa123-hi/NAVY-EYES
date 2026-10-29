@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../config/gemini_config.dart';
 import '../../config/voice_config.dart';
+import '../communication/announcement.dart';
+import '../communication/speech_arbiter.dart';
+import '../hazard/automatic_speech.dart';
 import '../navigation/voice_guidance.dart';
 import 'listening_cue.dart';
 import 'recognizer_beep.dart';
@@ -13,6 +17,8 @@ import 'speech_listener.dart';
 import 'voice_brain.dart';
 import 'voice_commands.dart';
 import 'voice_output.dart';
+import 'wake_detector.dart';
+import 'wake_word.dart';
 
 /// Lo que está haciendo el asistente (se ve en el indicador de voz).
 enum VoiceActivity { idle, listening, thinking, speaking }
@@ -43,7 +49,7 @@ typedef VoiceReplyHandler = Future<bool> Function(VoiceCommand reply);
 ///
 /// Con [handsFree] escucha todo el tiempo, sin tocar nada: el reconocedor de
 /// Android se cierra tras cada frase o silencio y aquí se vuelve a abrir. En
-/// ese modo solo reacciona cuando lo llaman por su nombre, «Mark» (así no
+/// ese modo solo reacciona cuando lo llaman por su nombre, «Ethan» (así no
 /// toma como orden una conversación cerca ni lo que lee TalkBack).
 ///
 /// Con [brain] (Gemini) entiende frases libres y conversa; sin él, o si falla,
@@ -60,7 +66,10 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     bool Function()? screenReaderActive,
     DateTime Function()? now,
     bool handsFree = true,
-  }) : _cloud =
+    WakeDetector? wakeDetector,
+  }) : _wakeDetector =
+           wakeDetector ?? (listener == null ? PlatformWakeDetector() : null),
+       _cloud =
            cloud ?? (VoiceConfig.cloudConfigured ? CloudTtsOutput() : null),
        _system = system ?? SystemTtsOutput(),
        _screenReader = screenReader ?? ScreenReaderOutput(),
@@ -72,8 +81,14 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
        _now = now ?? DateTime.now,
        _handsFree = handsFree {
     WidgetsBinding.instance.addObserver(this);
+    // La primera vez copia el modelo del detector: mejor antes de necesitarlo.
+    unawaited(_wakeDetector?.prepare());
   }
 
+  /// Detector de «Ethan» dentro del teléfono (con cancelador de eco). Sin él
+  /// (o si no arranca), la escucha de fondo usa el reconocedor de Google. Con
+  /// un [SpeechListener] inyectado (tests) no hay detector salvo que se pase.
+  final WakeDetector? _wakeDetector;
   final VoiceOutput? _cloud;
   final VoiceOutput _system;
   final VoiceOutput _screenReader;
@@ -85,7 +100,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   final DateTime Function() _now;
 
   /// Nombre del asistente (y palabra para llamarlo).
-  static const name = 'Mark';
+  static const name = 'Ethan';
 
   /// Si Cloud TTS falla se usa la voz del teléfono durante este tiempo.
   static const cloudRetryAfter = Duration(minutes: 2);
@@ -100,28 +115,15 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   /// Pausa antes de volver a abrir el micrófono; crece si el reconocedor
   /// falla seguido (sin red, ocupado) para no insistir sin parar.
   static const resumeDelay = Duration(milliseconds: 400);
+
+  /// Tras «cállate», la cámara no narra durante este rato (los peligros y el
+  /// semáforo se siguen avisando).
+  static const hushNarrationFor = Duration(minutes: 2);
   static const maxResumeDelay = Duration(seconds: 5);
 
-  /// «Mark», «oye Mark»… al empezar la frase, o «…, Mark» al final. El
-  /// reconocedor en español lo escribe de varias formas («Marc», «Marx»).
-  static final _wakeWord = RegExp(
-    r'^\s*(?:(?:oye|hola|ok|okey|hey|ey|eh)[\s,]+)?'
-    r'(?:mark|marc|marck|marx|marcos|mar k)\b[\s,.:;!¡¿?]*',
-    caseSensitive: false,
-  );
-  static final _wakeWordAtEnd = RegExp(
-    r'[\s,]+(?:mark|marc|marck|marx)[\s.!?]*$',
-    caseSensitive: false,
-  );
-
-  /// Quita el nombre de la frase; `null` si no lo llamaron.
-  static String? withoutWakeWord(String words) {
-    if (_wakeWord.hasMatch(words)) return words.replaceFirst(_wakeWord, '');
-    if (_wakeWordAtEnd.hasMatch(words)) {
-      return words.replaceFirst(_wakeWordAtEnd, '');
-    }
-    return null;
-  }
+  /// Quita el nombre de la frase («Ethan…», «oye Ethan…», «eh, Ethan…» o
+  /// «…, Ethan»); `null` si no lo llamaron. Ver [stripWakeWord].
+  static String? withoutWakeWord(String words) => stripWakeWord(words);
 
   VoiceActivity _activity = VoiceActivity.idle;
   VoiceActivity get activity => _activity;
@@ -149,14 +151,14 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   bool get listeningInBackground =>
       _activity == VoiceActivity.listening && _passive && !_wokeInSession;
 
-  /// En la escucha continua ya se oyó «Mark» (sonó el aviso): la barra pasa a
+  /// En la escucha continua ya se oyó «Ethan» (sonó el aviso): la barra pasa a
   /// «Te escucho…» mientras termina la frase.
   bool _wokeInSession = false;
 
   DateTime? _cuedAt;
 
   /// Campanita «te escucho, habla». No se repite si acaba de sonar (p. ej.
-  /// al oír «Mark» y enseguida abrir la escucha de la orden).
+  /// al oír «Ethan» y enseguida abrir la escucha de la orden).
   Future<void> _cueListening() async {
     final now = _now();
     final last = _cuedAt;
@@ -171,7 +173,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   /// En escucha continua hay que llamarlo por su nombre antes de la orden.
   bool get wakeWordRequired => _handsFree;
 
-  /// Cómo hablarle a Mark, para el saludo y la ayuda.
+  /// Cómo hablarle a Ethan, para el saludo y la ayuda.
   String get howToTalk => _handsFree
       ? 'Cuando me necesites, di $name y lo que quieres.'
       : 'Toca la parte de abajo de la pantalla para hablarme.';
@@ -191,17 +193,17 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   DateTime? _pendingSince;
   bool _screenChangeByVoice = false;
 
-  /// Mark preguntó algo conversando: la respuesta va a Gemini.
+  /// Ethan preguntó algo conversando: la respuesta va a Gemini.
   bool _chatFollowUp = false;
 
-  /// Tras una pregunta de Mark (o tras llamarlo solo por su nombre) se espera
+  /// Tras una pregunta de Ethan (o tras llamarlo solo por su nombre) se espera
   /// la respuesta este tiempo con el micrófono abierto y el panel a la vista,
   /// aunque la persona se tome su tiempo para pensar.
   static const answerWindow = Duration(seconds: 30);
   DateTime? _answerUntil;
   Timer? _answerTimer;
 
-  /// Mark está esperando una respuesta de la persona.
+  /// Ethan está esperando una respuesta de la persona.
   bool get awaitingAnswer {
     final until = _answerUntil;
     return until != null && _now().isBefore(until);
@@ -212,16 +214,16 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     _quickEnds = 0;
   }
 
-  /// La escucha la abrió Mark tras una pregunta (no se regaña si no
+  /// La escucha la abrió Ethan tras una pregunta (no se regaña si no
   /// responden).
   bool _prompted = false;
 
-  /// Tras hablar con Mark, durante este rato se le puede seguir hablando sin
+  /// Tras hablar con Ethan, durante este rato se le puede seguir hablando sin
   /// decir su nombre, como en una conversación normal.
   static const conversationWindow = Duration(seconds: 15);
   DateTime? _conversationUntil;
 
-  /// Se está conversando con Mark (no hace falta decir su nombre).
+  /// Se está conversando con Ethan (no hace falta decir su nombre).
   bool get inConversation {
     final until = _conversationUntil;
     return until != null && _now().isBefore(until);
@@ -233,7 +235,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     _conversationUntil = _now().add(conversationWindow);
     _conversationTimer?.cancel();
     if (!_handsFree) return;
-    // Al cerrarse la conversación, la barra vuelve a decir «Di Mark».
+    // Al cerrarse la conversación, la barra vuelve a decir «Di Ethan».
     _conversationTimer = Timer(conversationWindow, () {
       if (!_disposed) notifyListeners();
     });
@@ -296,16 +298,77 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   // Hablar
   // -------------------------------------------------------------------------
 
+  /// Turno de la orden que se está atendiendo: cada frase nueva de la persona
+  /// abre uno y deja obsoletos los anteriores.
+  int get turn => _turn;
+  int _turn = 0;
+
+  /// El único canal de voz: todo lo que se dice pasa por aquí ([say]) y él
+  /// decide cuándo suena según su prioridad.
+  late final SpeechArbiter speech = SpeechArbiter(
+    speak: _speakNow,
+    haptics: _vibrate,
+    now: _now,
+  );
+
+  static Future<void> _vibrate(AlertHaptic haptic) => switch (haptic) {
+    AlertHaptic.heavy => HapticFeedback.heavyImpact(),
+    AlertHaptic.medium => HapticFeedback.mediumImpact(),
+  };
+
   /// Dice [text] y termina cuando acaba de sonar (o cuando otra frase lo
-  /// interrumpe). Con [listenAfter] abre el micrófono al terminar, para
-  /// responder sin buscar el botón.
-  Future<void> say(String text, {bool listenAfter = false}) async {
+  /// interrumpe o se descarta). Con [listenAfter] abre el micrófono al
+  /// terminar, para responder sin buscar el botón. Con [turn], solo si ese
+  /// turno sigue vigente: la respuesta tardía a una orden anterior ya no se
+  /// dice.
+  ///
+  /// Por defecto es una respuesta a la persona
+  /// ([AnnouncementPriority.response]); las indicaciones de la ruta y los
+  /// avisos de la cámara llegan con su propia prioridad ([speech]).
+  Future<void> say(
+    String text, {
+    bool listenAfter = false,
+    int? turn,
+    AnnouncementPriority priority = AnnouncementPriority.response,
+    AnnouncementKind? kind,
+    String? dedupKey,
+  }) async {
     if (_disposed || text.trim().isEmpty) return;
+    if (turn != null && turn != _turn) return;
+    await speech.submit(
+      Announcement(
+        message: text,
+        priority: priority,
+        kind: kind,
+        dedupKey: dedupKey,
+        listenAfter: listenAfter,
+        turn: turn,
+        createdAt: _now(),
+      ),
+    );
+  }
+
+  /// Hace sonar [text] ya (lo llama [speech] cuando le toca turno).
+  Future<void> _speakNow(
+    String text, {
+    required bool listenAfter,
+    int? turn,
+  }) async {
+    if (_disposed || text.trim().isEmpty) return;
+    if (turn != null && turn != _turn) return;
+    if (_wakePending) {
+      // Lo acaban de llamar y la persona sigue hablando: se dice después.
+      _deferred = text;
+      return;
+    }
     if (_activity == VoiceActivity.listening) {
-      if (_passive && (_heard ?? '').trim().isEmpty) {
-        // Escuchaba por su cuenta y nadie hablaba: se cierra el micrófono para
-        // no oírse a sí mismo y se vuelve a abrir al terminar. Se espera a que
-        // el reconocedor lo suelte: si no, en algunos teléfonos se pisan.
+      if (_passive && (!_wokeInSession || (_heard ?? '').trim().isEmpty)) {
+        // Escuchaba por su cuenta y nadie le hablaba a Ethan (silencio o ruido
+        // de fondo sin su nombre): se cierra el micrófono para no oírse a sí
+        // mismo y se vuelve a abrir al terminar. La escucha de fondo ya no se
+        // corta cada pocos segundos, así que una conversación cerca no debe
+        // retrasar un aviso. Se espera a que el reconocedor lo suelte: si no,
+        // en algunos teléfonos se pisan.
         await _cancelSession().timeout(
           const Duration(milliseconds: 600),
           onTimeout: () {},
@@ -319,11 +382,17 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     }
     final id = ++_speech;
     await _speaking?.stop();
-    await _stopBargeIn();
+    // El micrófono de «interrumpir» sigue abierto de una frase a la otra:
+    // cerrarlo y abrirlo en cada frase hacía fallar al reconocedor de Android
+    // y cortaba lo que la persona estaba diciendo («cállate»).
     if (id != _speech || _disposed) return;
     text = speakable(text);
     _lastSpoken = text;
-    _brain?.rememberSpoken(text);
+    final spokeUntil = _spokeUntil;
+    final recentlySpoke =
+        spokeUntil != null &&
+        _now().difference(spokeUntil) < const Duration(seconds: 2);
+    _bargeSpoken = _bargeIn || recentlySpoke ? '$_bargeSpoken $text' : text;
     _setActivity(VoiceActivity.speaking);
     final output = _output();
     _speaking = output;
@@ -334,17 +403,25 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     // Su voz debe oírse: se quita el silencio del pitido del reconocedor.
     await _beep.unmute();
     if (id != _speech || _disposed) return;
-    // Mientras habla, sigue escuchando por si lo llaman («Mark, para»).
-    if (_canBargeIn(output)) unawaited(_startBargeIn(id));
+    // Mientras habla, sigue escuchando por si lo llaman («Ethan, para»): con
+    // el detector del teléfono (con cancelador de eco) o, si no está, con el
+    // reconocedor de Google.
+    if (_canBargeIn(output)) {
+      unawaited(_wakeUsable ? _startWake() : _startBargeIn(id));
+    }
 
     try {
       await output.say(text, onLevel: onLevel);
       _engine = _engineName(output);
+      _logEngine(output);
     } on Object catch (error) {
       if (identical(output, _cloud)) {
         _cloudFailedAt = _now();
         _engine = 'Voz del teléfono (Google Cloud falló: $error)';
         debugPrint('NAVI-EYES.Voice: Cloud TTS falló: $error');
+        debugPrint(
+          'NAVI-EYES.Voice: motor=FlutterTTS (respaldo: falló GoogleCloudTTS)',
+        );
         if (id == _speech && !_disposed) {
           _speaking = _system;
           try {
@@ -357,10 +434,15 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (id != _speech || _disposed) return;
     _speaking = null;
+    _spokeUntil = _now();
     level.value = 0;
-    // El micrófono de «interrumpir» oyó la propia voz de Mark: se cierra y se
-    // abre uno limpio (si no, ese eco llegaría como orden).
-    await _stopBargeIn();
+    // El micrófono de «interrumpir» oyó la propia voz de Ethan: se cierra y se
+    // abre uno limpio (si no, ese eco llegaría como orden). Si enseguida viene
+    // otra frase, sigue abierto: lo cierra la escucha de fondo al empezar.
+    if (!_handsFree || !_appActive || !dockVisible || listenAfter) {
+      await _stopBargeIn();
+      await _stopWake();
+    }
     if (id != _speech || _disposed) return;
     _setActivity(VoiceActivity.idle);
     if (listenAfter) {
@@ -386,8 +468,9 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         _now().difference(since) <= replyTimeout;
   }
 
-  /// Corta lo que se esté diciendo.
+  /// Corta lo que se esté diciendo (y lo que esperaba turno).
   Future<void> stopSpeaking() async {
+    speech.silence();
     _speech++;
     final speaking = _speaking;
     _speaking = null;
@@ -406,6 +489,21 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   /// Qué voz sonó la última vez (para el modo técnico).
   String get engineDescription => _engine;
   String _engine = 'Todavía no ha hablado';
+
+  /// Diagnóstico para la prueba en el teléfono (`adb logcat` o `flutter
+  /// logs`): qué motor habló. Nunca registra claves ni lo que se dijo.
+  void _logEngine(VoiceOutput output) {
+    final engine = identical(output, _screenReader)
+        ? 'TalkBack'
+        : identical(output, _cloud)
+        ? 'GoogleCloudTTS voz=${VoiceConfig.voiceName} '
+              'idioma=${VoiceConfig.languageCode} '
+              'velocidad=${VoiceConfig.speakingRate} clave=GOOGLE_TTS_API_KEY'
+        : _cloud == null
+        ? 'FlutterTTS (sin GOOGLE_TTS_API_KEY)'
+        : 'FlutterTTS (Google Cloud en pausa tras un fallo)';
+    debugPrint('NAVI-EYES.Voice: motor=$engine');
+  }
 
   String _engineName(VoiceOutput output) {
     if (identical(output, _screenReader)) return 'TalkBack';
@@ -462,6 +560,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed || value == _handsFree) return;
     _handsFree = value;
     if (!value && listeningInBackground) unawaited(_cancelSession());
+    if (!value) unawaited(_stopWake());
     notifyListeners();
     _scheduleResume();
   }
@@ -473,9 +572,21 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   }) async {
     if (_disposed || _activity == VoiceActivity.listening) return;
     _resumeTimer?.cancel();
+    // Esperando «Ethan» (fuera de una conversación): escucha el detector del
+    // teléfono. Lo demás usa el reconocedor de Google, que no puede compartir
+    // el micrófono con él.
+    if (passive && _wakeUsable && !inConversation && !awaitingAnswer) {
+      if (_activity == VoiceActivity.idle) await _startWake();
+      return;
+    }
+    await _stopWake();
+    if (_disposed || _activity == VoiceActivity.listening) return;
     if (passive) {
       if (_activity != VoiceActivity.idle) return;
     } else {
+      // La persona va a hablar (tocó la barra): lo que esperaba turno ya no
+      // corresponde. Tras una pregunta de Ethan, la cola sigue igual.
+      if (!prompted) speech.silence();
       _speech++;
       final speaking = _speaking;
       _speaking = null;
@@ -489,6 +600,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     _wokeInSession = false;
     _heard = '';
     _sessionStarted = _now();
+    _sessionSound = false;
     _setActivity(VoiceActivity.listening);
     // [quiet]: se sigue esperando la misma respuesta (sin otro aviso).
     if (!passive && !quiet) {
@@ -511,7 +623,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         }
         _heard = words;
         if (_passive && !_wokeInSession && withoutWakeWord(words) != null) {
-          // Oyó «Mark»: avisa que lo está escuchando mientras termina.
+          // Oyó «Ethan»: avisa que lo está escuchando mientras termina.
           _wokeInSession = true;
           unawaited(HapticFeedback.lightImpact());
           unawaited(_cueListening());
@@ -521,9 +633,12 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
       onLevel: (value) {
         if (session == _session && _activity == VoiceActivity.listening) {
           level.value = value;
+          if (value > _soundLevel) _sessionSound = true;
         }
       },
       onEnd: () => _onSessionEnd(session),
+      // De fondo, esperando «Ethan»: sin cortarse a los 3 s de silencio.
+      continuous: passive,
     );
     if (ok) {
       _micFailures = 0;
@@ -553,6 +668,13 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Fallos seguidos al abrir el micrófono antes de rendirse.
   static const maxMicFailures = 3;
+
+  /// Nivel del micrófono a partir del cual llegó audio a la sesión.
+  static const _soundLevel = 0.05;
+
+  /// La sesión recibió audio: si se cerró rápido fue por ruido sin palabras
+  /// (el reconocedor funciona), no porque falle; se reabre sin esperar más.
+  bool _sessionSound = false;
   int _micFailures = 0;
 
   void _onSessionEnd(int session) {
@@ -573,7 +695,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
       _quickEnds = quick ? _quickEnds + 1 : 0;
       _setActivity(VoiceActivity.idle);
       if (awaitingAnswer && _quickEnds < 4) {
-        // Mark preguntó y la persona todavía no responde (está pensando): el
+        // Ethan preguntó y la persona todavía no responde (está pensando): el
         // reconocedor de Android se cierra a los pocos segundos de silencio,
         // así que se vuelve a abrir, sin otro aviso, hasta que responda.
         _answerTimer?.cancel();
@@ -592,17 +714,21 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     if (passive && words.isEmpty) {
-      // Silencio: se vuelve a escuchar. Si se cerró enseguida (sin red o
-      // reconocedor ocupado), se espera un poco más cada vez.
+      // Silencio: se vuelve a escuchar. Si se cerró enseguida sin recibir
+      // audio (sin red o reconocedor ocupado), se espera un poco más cada vez;
+      // si oyó ruido, se reabre enseguida para no perderse un «Ethan».
       final quick =
-          _now().difference(_sessionStarted) < const Duration(seconds: 2);
+          _now().difference(_sessionStarted) < const Duration(seconds: 2) &&
+          !_sessionSound;
       _quickEnds = quick ? _quickEnds + 1 : 0;
       _setActivity(VoiceActivity.idle);
       _scheduleResume();
       return;
     }
     _quickEnds = 0;
-    unawaited(handleHeard(words, passive: passive));
+    // Si en esta frase ya se oyó el nombre (sonó la campanita), cuenta como
+    // dirigida a Ethan aunque el texto final del reconocedor lo cambie.
+    unawaited(handleHeard(words, passive: passive, woke: _wokeInSession));
   }
 
   Future<void> _cancelSession() {
@@ -614,10 +740,219 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // -------------------------------------------------------------------------
-  // Interrumpir a Mark mientras habla
+  // Detector de «Ethan» en el teléfono
   // -------------------------------------------------------------------------
 
-  /// Hay un micrófono abierto mientras Mark habla.
+  /// El detector está escuchando.
+  bool _wakeOn = false;
+
+  /// Se pidió que escuche (se apaga al pedir parar, aunque aún esté
+  /// arrancando).
+  bool _wakeWanted = false;
+
+  /// El detector no arrancó (sin modelo o sin permiso): hasta entonces se usa
+  /// el reconocedor de Google, como antes.
+  DateTime? _wakeRetryAt;
+  static const wakeRetryAfter = Duration(seconds: 30);
+
+  /// Ya se atendió el llamado de esta frase: se ignora el resto de la frase.
+  bool _wakeHandled = false;
+
+  /// Lo oyó llamar en una frase que aún no termina: se espera al final para
+  /// saber si dijo algo más («Ethan, abre la cámara») o solo el nombre.
+  bool _wakePending = false;
+
+  /// Terminó la frase del nombre ([_wakeEnd]: cuándo terminó el nombre, en el
+  /// reloj del detector; [_wakeRest]: lo que oyó después el reconocedor del
+  /// nombre, p. ej. «para»).
+  bool _wakeEnded = false;
+  double? _wakeEnd;
+  String _wakeRest = '';
+  Timer? _wakeTimer;
+
+  /// Últimas frases del reconocedor libre, para saber qué se pidió tras el
+  /// nombre.
+  final _freeHeard = <WakeHearing>[];
+
+  /// Tras oír el nombre, cuánto se espera a que termine la frase.
+  static const wakeFinalTimeout = Duration(seconds: 4);
+
+  /// Tras terminar la frase del nombre, cuánto se espera al reconocedor
+  /// libre.
+  static const wakeFreeTimeout = Duration(milliseconds: 1200);
+
+  bool get _wakeUsable {
+    if (_wakeDetector == null || !_handsFree || !_appActive) return false;
+    final retryAt = _wakeRetryAt;
+    return retryAt == null || !_now().isBefore(retryAt);
+  }
+
+  Future<void> _startWake() async {
+    final detector = _wakeDetector;
+    if (detector == null || _disposed || _wakeWanted) return;
+    _wakeWanted = true;
+    _wakeHandled = false;
+    _wakePending = false;
+    _freeHeard.clear();
+    final ok = await detector.start(_onWakeHearing);
+    if (!_wakeWanted || _disposed) return;
+    if (!ok) {
+      _wakeWanted = false;
+      _wakeRetryAt = _now().add(wakeRetryAfter);
+      if (kDebugMode) {
+        debugPrint('NAVI-EYES.Wake: el detector no arrancó; uso Google');
+      }
+      if (_activity == VoiceActivity.idle) _scheduleResume();
+      return;
+    }
+    _wakeOn = true;
+  }
+
+  Future<void> _stopWake() async {
+    final detector = _wakeDetector;
+    _wakeTimer?.cancel();
+    _wakePending = false;
+    if (detector == null || !_wakeWanted) return;
+    _wakeWanted = false;
+    _wakeOn = false;
+    await detector.stop();
+  }
+
+  void _onWakeHearing(WakeHearing hearing) {
+    if (_disposed || !_wakeOn) return;
+    if (hearing.free) {
+      if (!hearing.isFinal) return;
+      _freeHeard.add(hearing);
+      if (_freeHeard.length > 4) _freeHeard.removeAt(0);
+      if (_wakePending) _tryAnswerWake();
+      return;
+    }
+    final text = detectorText(hearing.text);
+    if (_wakeHandled) {
+      // El resto de una frase ya atendida.
+      if (hearing.isFinal) _wakeHandled = false;
+      return;
+    }
+    if (_wakePending) {
+      if (hearing.isFinal) _noteWakeEnd(hearing);
+      return;
+    }
+    final speaking = _activity == VoiceActivity.speaking;
+    if (speaking && isHushOverSpeech(text, _bargeSpoken)) {
+      // «Cállate» sin el nombre mientras habla.
+      _wakeHandled = !hearing.isFinal;
+      unawaited(handleHeard('$name cállate', passive: true));
+      return;
+    }
+    final called = speaking
+        ? isCalledOverSpeech(text, _bargeSpoken)
+        : _activity == VoiceActivity.idle &&
+              wakePositions(_tokens(text)).isNotEmpty;
+    if (!called) return;
+    if (kDebugMode) debugPrint('NAVI-EYES.Wake: detector="$text" LLAMADO');
+    // Se calla al instante y avisa que escucha; lo que esperaba turno ya no
+    // corresponde.
+    if (speaking) {
+      speech.silence();
+      _speech++;
+      final speakingOutput = _speaking;
+      _speaking = null;
+      unawaited(speakingOutput?.stop());
+      level.value = 0;
+      _setActivity(VoiceActivity.idle);
+    }
+    unawaited(HapticFeedback.lightImpact());
+    unawaited(_cueListening());
+    _wakePending = true;
+    _wakeEnded = false;
+    _wakeEnd = null;
+    _wakeRest = '';
+    _wakeTimer?.cancel();
+    _wakeTimer = Timer(wakeFinalTimeout, () => _answerWake(''));
+    if (hearing.isFinal) _noteWakeEnd(hearing);
+  }
+
+  /// Terminó la frase en que lo llamaron: dónde terminó el nombre y qué oyó
+  /// después el reconocedor del nombre.
+  void _noteWakeEnd(WakeHearing hearing) {
+    final words = [
+      for (final word in hearing.words)
+        if (word.word != '[unk]') word,
+    ];
+    final tokens = [
+      for (final word in words) normalizeSpeech(detectorText(word.word)).trim(),
+    ];
+    final positions = wakePositions(tokens);
+    if (positions.isEmpty) {
+      _wakeEnd = null;
+      _wakeRest = textAfterLastWake(detectorText(hearing.text));
+    } else {
+      _wakeEnd = words[positions.last].end;
+      _wakeRest = words.skip(positions.last + 1).map((w) => w.word).join(' ');
+    }
+    _wakeEnded = true;
+    _wakeTimer?.cancel();
+    _wakeTimer = Timer(wakeFreeTimeout, () => _answerWake(''));
+    _tryAnswerWake();
+  }
+
+  /// Si ya se sabe qué pidió tras el nombre, se atiende.
+  void _tryAnswerWake() {
+    if (!_wakePending || !_wakeEnded) return;
+    // «Ethan, para»: lo entendió el propio reconocedor del nombre.
+    final rest = _wakeRest.trim();
+    if (rest.isNotEmpty &&
+        parseVoiceCommand(rest).intent != VoiceIntent.unknown) {
+      _answerWake(rest);
+      return;
+    }
+    final end = _wakeEnd;
+    if (end == null) {
+      _answerWake('');
+      return;
+    }
+    // La frase del reconocedor libre que incluye el nombre: lo que viene
+    // después es lo que pidió.
+    for (final free in _freeHeard.reversed) {
+      if (free.words.isEmpty || free.words.last.end < end - 0.15) continue;
+      _answerWake(
+        free.words
+            .where((w) => w.start >= end - 0.05)
+            .map((w) => w.word)
+            .join(' '),
+      );
+      return;
+    }
+  }
+
+  /// Atiende el llamado: con lo que pidió de corrido, o, si solo dijo el
+  /// nombre, abre el reconocedor de Google para la pregunta.
+  void _answerWake(String request) {
+    if (!_wakePending || _disposed) return;
+    _wakePending = false;
+    _wakeTimer?.cancel();
+    request = request.trim();
+    if (kDebugMode) debugPrint('NAVI-EYES.Wake: detector pidió="$request"');
+    final words = _tokens(request);
+    // Una orden conocida, o una frase que entenderá Gemini. Una sola palabra
+    // desconocida suele ser ruido: mejor que Google escuche la pregunta.
+    final understood =
+        words.isNotEmpty &&
+        (parseVoiceCommand(request).intent != VoiceIntent.unknown ||
+            words.length >= 2);
+    unawaited(() async {
+      await _stopWake();
+      if (_disposed) return;
+      if (_activity == VoiceActivity.speaking) await stopSpeaking();
+      await handleHeard(understood ? '$name $request' : name, passive: true);
+    }());
+  }
+
+  // -------------------------------------------------------------------------
+  // Interrumpir a Ethan mientras habla
+  // -------------------------------------------------------------------------
+
+  /// Hay un micrófono abierto mientras Ethan habla.
   bool _bargeIn = false;
 
   /// Lo llamaron mientras hablaba: se calló y está escuchando la orden.
@@ -628,14 +963,25 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   bool _canBargeIn(VoiceOutput output) =>
       _handsFree && _appActive && !identical(output, _screenReader);
 
+  /// Lo que Ethan dijo desde que se abrió el micrófono de «interrumpir»: el
+  /// eco que ese micrófono puede oír.
+  String _bargeSpoken = '';
+
+  /// Cuándo terminó de hablar por última vez: una frase que llega enseguida
+  /// suma su eco al de la anterior.
+  DateTime? _spokeUntil;
+  DateTime _bargeStartedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  int _bargeQuickEnds = 0;
+
   Future<void> _startBargeIn(int speech) async {
     if (_disposed || _bargeIn || speech != _speech) return;
     final session = ++_session;
     _bargeIn = true;
+    _bargeStartedAt = _now();
     _interrupted = false;
     _heard = '';
-    final spoken = _lastSpoken ?? '';
-    // Sin el pitido, pero sin silenciar la voz de Mark (va por la música).
+    _bargeSpoken = _lastSpoken ?? '';
+    // Sin el pitido, pero sin silenciar la voz de Ethan (va por la música).
     await _beep.mute(music: false);
     if (_disposed || session != _session) return;
     final ok = await _listener.start(
@@ -646,9 +992,21 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
           notifyListeners();
           return;
         }
-        if (!isCalledOverSpeech(words, spoken)) return;
-        // ¡Lo llamaron! Se calla al instante y escucha el resto de la frase.
+        if (_activity == VoiceActivity.speaking &&
+            isHushOverSpeech(words, _bargeSpoken)) {
+          // «Cállate» o «silencio» sin el nombre: mientras habla, se entiende
+          // que es para Ethan. Se calla al instante.
+          _session++;
+          _bargeIn = false;
+          unawaited(_listener.cancel().catchError((Object _) {}));
+          unawaited(handleHeard('$name cállate', passive: true));
+          return;
+        }
+        if (!isCalledOverSpeech(words, _bargeSpoken)) return;
+        // ¡Lo llamaron! Se calla al instante y escucha el resto de la frase;
+        // lo que esperaba turno se descarta.
         _interrupted = true;
+        this.speech.silence();
         _speech++;
         final speaking = _speaking;
         _speaking = null;
@@ -662,6 +1020,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
       onLevel: (value) {
         if (session == _session && _interrupted) level.value = value;
       },
+      continuous: true,
       onEnd: () {
         if (session != _session || _disposed) return;
         _bargeIn = false;
@@ -669,14 +1028,20 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
           _interrupted = false;
           _passive = false;
           level.value = 0;
-          // Lo anterior al nombre es el eco de Mark; cuenta lo que sigue.
+          // Lo anterior al nombre es el eco de Ethan; cuenta lo que sigue.
           final order = textAfterWakeWord(_heard ?? '');
           unawaited(handleHeard('$name $order', passive: true));
-        } else if (_activity == VoiceActivity.speaking && speech == _speech) {
-          // El reconocedor se cerró solo (una pausa al hablar): se reabre.
+        } else if (_activity == VoiceActivity.speaking) {
+          // El reconocedor se cerró solo (una pausa al hablar): se reabre. Si
+          // se cierra enseguida (Android responde `error_client` cuando se
+          // le pide escuchar una y otra vez), se espera más cada vez: en
+          // bucle no escuchaba nada.
+          final quick =
+              _now().difference(_bargeStartedAt) < const Duration(seconds: 1);
+          _bargeQuickEnds = quick ? math.min(_bargeQuickEnds + 1, 3) : 0;
           _bargeTimer = Timer(
-            const Duration(milliseconds: 300),
-            () => unawaited(_startBargeIn(speech)),
+            Duration(milliseconds: 300 * (1 << _bargeQuickEnds)),
+            () => unawaited(_startBargeIn(_speech)),
           );
         }
       },
@@ -723,22 +1088,48 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Procesa una frase escuchada (público para los tests). [passive] = se
-  /// oyó escuchando por su cuenta: cuenta si lo llamaron («Mark…») o si se
+  /// oyó escuchando por su cuenta: cuenta si lo llamaron («Ethan…») o si se
   /// está conversando con él; lo demás es una conversación cerca.
-  Future<void> handleHeard(String words, {bool passive = false}) async {
+  ///
+  /// [woke]: el nombre ya se oyó en un resultado parcial de esta frase. Si el
+  /// texto final ya no lo trae (el reconocedor corrigió «Itan» por otra
+  /// cosa), la frase cuenta igual como llamado: si es corta, es solo el
+  /// nombre mal escrito; si no, lo que pidió.
+  Future<void> handleHeard(
+    String words, {
+    bool passive = false,
+    bool woke = false,
+  }) async {
     if (_disposed) return;
-    final called = withoutWakeWord(words);
+    final called =
+        withoutWakeWord(words) ??
+        (woke
+            ? (words.trim().split(RegExp(r'\s+')).length <= 2 ? '' : words)
+            : null);
     final conversing = inConversation;
+    // Solo en el APK de depuración (logcat): qué escribió el reconocedor y
+    // si contó como llamado, para afinar las variantes del nombre.
+    if (kDebugMode && passive) {
+      debugPrint(
+        'NAVI-EYES.Wake: oído="$words" '
+        '${called != null
+            ? 'LLAMADO'
+            : conversing
+            ? 'conversación'
+            : 'ignorado'}',
+      );
+    }
     if (passive && called == null && !conversing) {
       _ignore();
       return;
     }
     final text = called ?? words;
+    final turn = ++_turn;
     _heard = words;
     _setActivity(VoiceActivity.thinking);
     if (text.trim().isEmpty) {
       if (called != null) {
-        // Solo lo llamaron («Mark», «oye Mark»): suena la campanita y espera
+        // Solo lo llamaron («Ethan», «oye Ethan»): suena la campanita y espera
         // en silencio a que la persona diga lo que necesita.
         _setActivity(VoiceActivity.idle);
         _expectAnswer();
@@ -756,8 +1147,11 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
       _answerUntil = null;
       _answerTimer?.cancel();
       final command = await _understand(text);
+      // Mientras Gemini pensaba llegó otra orden (o «Ethan, para»): esta
+      // respuesta llegó tarde y ya no manda.
+      if (turn != _turn || _disposed) return;
       if (passive && called == null && command.intent == VoiceIntent.unknown) {
-        // En plena conversación, algo que no es para Mark (alguien al lado):
+        // En plena conversación, algo que no es para Ethan (alguien al lado):
         // se ignora sin interrumpir.
         _ignore();
         return;
@@ -784,7 +1178,13 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     final brain = _brain;
     final followUp = _chatFollowUp || askBrain;
     _chatFollowUp = false;
-    if (brain == null || (!followUp && _isObvious(byRules))) return byRules;
+    // Las órdenes propias claras se entienden siempre en el teléfono, aunque
+    // se esté conversando: no esperan a Gemini (ni a la red).
+    if (brain == null ||
+        _isLocal(byRules) ||
+        (!followUp && _isObvious(byRules))) {
+      return byRules;
+    }
     final screen = currentScreen;
     final understood = await brain.understand(
       text,
@@ -796,7 +1196,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     );
     // «Deja de escuchar» apaga la escucha continua: solo si la persona lo
     // pidió con esas palabras. Si Gemini lo dedujo de una despedida («gracias,
-    // ya terminé»), Mark responde amable y sigue atento.
+    // ya terminé»), Ethan responde amable y sigue atento.
     if (understood?.intent == VoiceIntent.stopHandsFree &&
         byRules.intent != VoiceIntent.stopHandsFree) {
       return VoiceCommand(
@@ -804,7 +1204,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         text,
         reply:
             understood?.reply ??
-            '¡Con mucho gusto! Aquí estaré cuando me necesites: solo di Mark.',
+            '¡Con mucho gusto! Aquí estaré cuando me necesites: solo di Ethan.',
       );
     }
     return understood ?? byRules;
@@ -814,7 +1214,23 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   bool _isObvious(VoiceCommand command) =>
       command.intent != VoiceIntent.unknown &&
       command.intent != VoiceIntent.navigateTo &&
-      normalizeSpeech(command.raw).trim().split(RegExp(r'\s+')).length <= 3;
+      _wordCount(command) <= 3;
+
+  /// Órdenes locales que no dependen de Gemini: leer el texto (cualquier
+  /// largo), callarse, y «¿qué hay frente a mí?» o detener la ruta en frases
+  /// cortas. Las demás frases largas siguen yendo a Gemini, que entiende
+  /// mejor el lenguaje libre (p. ej. «¿qué tan lejos está la luna?» no es la
+  /// distancia de la ruta).
+  bool _isLocal(VoiceCommand command) => switch (command.intent) {
+    VoiceIntent.readText || VoiceIntent.hush || VoiceIntent.findObject => true,
+    VoiceIntent.describe ||
+    VoiceIntent.stopNavigation => _wordCount(command) <= 6,
+    _ => false,
+  };
+
+  static int _wordCount(VoiceCommand command) => normalizeSpeech(
+    command.raw,
+  ).trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
 
   void _ignore() {
     _setActivity(VoiceActivity.idle);
@@ -856,12 +1272,20 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         );
         return;
       case VoiceIntent.hush:
-        // Ya se calló al oír su nombre; no hace falta decir nada.
+        // Ya se calló al oír su nombre; no hace falta decir nada. La cámara
+        // deja de narrar un rato (los peligros se siguen avisando).
+        speech.quietNarration(hushNarrationFor);
         await stopSpeaking();
         return;
+      case VoiceIntent.describe:
+        // Pidió que le cuente lo que hay: se vuelve a narrar.
+        speech.resumeNarration();
       case VoiceIntent.chat:
         final reply = command.reply ?? '¿En qué te ayudo?';
-        // Si Mark terminó preguntando, se escucha la respuesta sin tener que
+        // Solo la conversación queda como contexto para Gemini: no la
+        // narración de la cámara, los avisos, las indicaciones ni el OCR.
+        _brain?.rememberSpoken(reply);
+        // Si Ethan terminó preguntando, se escucha la respuesta sin tener que
         // volver a decir su nombre, y la entiende Gemini (que tiene el hilo).
         _chatFollowUp = reply.trim().endsWith('?');
         if (_chatFollowUp) _expectAnswer();
@@ -896,9 +1320,10 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
           VoiceIntent.cancel:
         await say('Cuéntame qué necesitas y te ayudo.');
       default:
+        final reply = command.reply;
+        if (reply != null) _brain?.rememberSpoken(reply);
         await say(
-          command.reply ??
-              'Perdona, no te entendí bien. ¿Me lo dices de otra forma?',
+          reply ?? 'Perdona, no te entendí bien. ¿Me lo dices de otra forma?',
         );
     }
   }
@@ -925,6 +1350,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         _answerUntil = null;
         unawaited(_beep.unmute());
         unawaited(_stopBargeIn());
+        unawaited(_stopWake());
         if (_activity == VoiceActivity.listening) unawaited(_cancelSession());
       case AppLifecycleState.inactive:
       // Diálogos del sistema (como el de permisos): no se toca nada.
@@ -940,6 +1366,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     _bargeTimer?.cancel();
     _conversationTimer?.cancel();
     _answerTimer?.cancel();
+    unawaited(_stopWake());
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_listener.cancel());
     unawaited(_cloud?.dispose());
@@ -953,37 +1380,50 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   }
 }
 
-/// Formas en que el reconocedor escribe «Mark».
-const _wakeTokens = {'mark', 'marc', 'marck', 'marx', 'marcos'};
-
 List<String> _tokens(String text) =>
     normalizeSpeech(text).split(' ').where((t) => t.isNotEmpty).toList();
 
-/// Mientras Mark habla, el micrófono también oye su voz. ¿Lo llamaron de
-/// verdad o es el eco de lo que dice («Hola, soy Mark»)? Cuenta como llamado
-/// si [heard] tiene el nombre y: Mark no lo dice en [spoken], o se oyó más
-/// veces de las que lo dice, o tras el nombre viene algo que Mark no dijo.
+/// Mientras Ethan habla, el micrófono también oye su voz. ¿Lo llamaron de
+/// verdad o es el eco de lo que dice («Hola, soy Ethan»)? Cuenta como llamado
+/// si [heard] tiene el nombre y: Ethan no lo dice en [spoken], o se oyó más
+/// veces de las que lo dice, o tras el nombre viene algo que Ethan no dijo.
 bool isCalledOverSpeech(String heard, String spoken) {
   final heardTokens = _tokens(heard);
-  final last = heardTokens.lastIndexWhere(_wakeTokens.contains);
-  if (last < 0) return false;
+  final heardWakes = wakePositions(heardTokens);
+  if (heardWakes.isEmpty) return false;
   final spokenTokens = _tokens(spoken);
-  final spokenWakes = spokenTokens.where(_wakeTokens.contains).length;
+  final spokenWakes = wakePositions(spokenTokens).length;
   if (spokenWakes == 0) return true;
-  final heardWakes = heardTokens.where(_wakeTokens.contains).length;
-  if (heardWakes > spokenWakes) return true;
+  if (heardWakes.length > spokenWakes) return true;
   final said = spokenTokens.toSet();
-  return heardTokens.skip(last + 1).any((t) => !said.contains(t));
+  return heardTokens.skip(heardWakes.last + 1).any((t) => !said.contains(t));
 }
 
-/// Lo que se dijo después del último «Mark» (lo anterior es el eco).
-String textAfterWakeWord(String heard) {
-  final words = heard.trim().split(RegExp(r'\s+'));
-  final last = words.lastIndexWhere(
-    (w) => _wakeTokens.contains(normalizeSpeech(w).trim()),
-  );
-  return last < 0 ? heard : words.skip(last + 1).join(' ');
+/// Palabras con las que se manda callar sin decir el nombre. Solo las que
+/// Ethan casi nunca dice («para» o «ya» sí aparecen en sus frases).
+const _hushWords = {
+  'callate', 'callese', 'calla', 'callar', 'silencio', 'basta', 'detente', //
+  'shh', 'chito',
+};
+
+/// Mientras Ethan habla, ¿lo mandaron callar sin decir su nombre? Cuenta si
+/// [heard] trae una de [_hushWords] que Ethan no dijo en [spoken] (no es eco).
+bool isHushOverSpeech(String heard, String spoken) {
+  final said = _tokens(spoken).toSet();
+  return _tokens(heard).any((t) => _hushWords.contains(t) && !said.contains(t));
 }
+
+/// El texto del reconocedor del nombre del detector, como el de Google: sin
+/// `[unk]` (lo que no es el nombre) y con «ita» (como escribe «Itan») como
+/// el nombre.
+String detectorText(String text) => text
+    .split(RegExp(r'\s+'))
+    .where((w) => w.isNotEmpty && w != '[unk]')
+    .map((w) => w.toLowerCase() == 'ita' ? 'ethan' : w)
+    .join(' ');
+
+/// Lo que se dijo después del último «Ethan» (lo anterior es el eco).
+String textAfterWakeWord(String heard) => textAfterLastWake(heard);
 
 class _Registration {
   _Registration(this.handler);
@@ -994,8 +1434,15 @@ class _GuidanceSpeaker implements Speaker {
   _GuidanceSpeaker(this._voice);
   final VoiceAssistant _voice;
 
+  /// Las indicaciones de la ruta van con su prioridad: cortan la narración y
+  /// las respuestas, esperan a un aviso de peligro.
   @override
-  Future<void> speak(String text) => _voice.say(text);
+  Future<void> speak(String text) => _voice.say(
+    text,
+    priority: AnnouncementPriority.navigation,
+    kind: AnnouncementKind.guidance,
+    dedupKey: 'indicación',
+  );
 
   @override
   Future<void> stop() => _voice.stopSpeaking();

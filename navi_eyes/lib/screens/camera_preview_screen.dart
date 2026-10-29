@@ -12,25 +12,30 @@ import '../models/detected_object.dart';
 import '../models/traffic_light_observation.dart';
 import '../config/detection_config.dart';
 import '../localization/detection_labels_es.dart';
-import '../services/analysis/analysis_coordinator.dart';
 import '../services/camera/camera_service.dart';
-import '../services/detection/object_detection_service.dart';
 import '../services/detection/overlay_transform.dart';
+import '../services/communication/automatic_announcements.dart';
+import '../services/communication/speech_arbiter.dart';
+import '../services/hazard/automatic_speech.dart';
 import '../services/hazard/hazard_alerts.dart';
 import '../services/hazard/hazard_scorer.dart';
 import '../services/hazard/scene_narrator.dart';
 import '../services/hazard/hazard_trace.dart';
 import '../services/location/location_settings_service.dart';
-import '../services/mobility/frame_exposure.dart';
 import '../services/mobility/mobility_perception.dart';
+import '../services/ocr/text_reader.dart';
+import '../services/perception/perception_engine.dart';
+import '../services/perception/perception_host.dart';
+import '../services/perception/scene_state.dart';
+import '../services/perception/visible_detections.dart';
 import '../services/fusion/fusion_trace_collector.dart';
-import '../services/depth/depth_analysis_service.dart';
-import '../services/segmentation/segmentation_analysis_service.dart';
 import '../services/traffic_light/traffic_light_announcer.dart';
 import '../theme/app_theme.dart';
 import '../services/voice/voice_assistant.dart';
+import '../services/voice/object_words.dart';
 import '../services/voice/voice_commands.dart';
 import '../widgets/navi_components.dart';
+import '../widgets/voice_orb.dart';
 import '../widgets/voice_screen.dart';
 
 class CameraPreviewScreen extends StatefulWidget {
@@ -42,9 +47,49 @@ class CameraPreviewScreen extends StatefulWidget {
     this.narratorConfig = const SceneNarratorConfig(),
     this.onAlert,
     this.lookingForTrafficLight = false,
+    this.readTextOnOpen = false,
+    this.topOverlay,
+    this.panelHeader,
+    this.panelActions = const [],
+    this.onVoiceCommand,
+    this.extraHelp,
+    this.announceEnter = true,
+    this.withoutCameraNote,
   });
 
-  /// Se abrió para mirar un semáforo («Mark, ¿cómo está el semáforo?»): el
+  /// Sin cámara, lo que sigue funcionando (p. ej. «solo las indicaciones de
+  /// la ruta»); se muestra antes de [panelActions].
+  final String? withoutCameraNote;
+
+  /// Lo que va arriba, encima de la imagen de la cámara sin taparla
+  /// (Explorar entorno: el peligro que se está avisando o la indicación de la
+  /// ruta). Se mantiene aunque la cámara no esté disponible.
+  final Widget? topOverlay;
+
+  /// Lo primero del panel de abajo (Explorar entorno: el texto leído), para
+  /// que no tape la cámara. También se muestra sin cámara.
+  final Widget? panelHeader;
+
+  /// Acciones extra del panel, después de «Describir entorno» (p. ej. las de
+  /// la ruta activa). También se muestran sin cámara.
+  final List<Widget> panelActions;
+
+  /// Órdenes de voz que esta pantalla no atiende por sí misma (las de la
+  /// ruta); `true` si se atendieron.
+  final Future<bool> Function(VoiceCommand command)? onVoiceCommand;
+
+  /// Ayuda adicional (p. ej. lo que se puede pedir durante la ruta).
+  final String? extraHelp;
+
+  /// Decir el mensaje de entrada (no si se abre directamente la búsqueda
+  /// de destino, que tiene el suyo).
+  final bool announceEnter;
+
+  /// Se abrió con «Ethan, lee el texto» sin cámara abierta: explica cómo
+  /// apuntar y, con la cámara lista, lee el texto que ve.
+  final bool readTextOnOpen;
+
+  /// Se abrió para mirar un semáforo («Ethan, ¿cómo está el semáforo?»): el
   /// mensaje de entrada explica cómo apuntar la cámara.
   final bool lookingForTrafficLight;
 
@@ -57,7 +102,7 @@ class CameraPreviewScreen extends StatefulWidget {
   /// Ritmo de la narración continua (más espaciada durante la navegación).
   final SceneNarratorConfig narratorConfig;
 
-  /// Se llama al emitir un aviso de peligro; [spoken] termina cuando Mark
+  /// Se llama al emitir un aviso de peligro; [spoken] termina cuando Ethan
   /// acaba de decirlo (o lo interrumpe otra frase).
   final void Function(HazardAlert alert, Future<void> spoken)? onAlert;
 
@@ -88,12 +133,17 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
                 'camino, y de si el semáforo está en rojo, amarillo o verde. '
                 'Para callarme, di: silencia los avisos.' : 'Los avisos están silenciados; para activarlos, di: activa los avisos.'} '
       'Para un resumen completo, di: qué hay frente a mí. Para saber el '
-      'semáforo, di: cómo está el semáforo. Los huecos no los detecto: usa '
-      'siempre tu bastón. Para salir, di volver.';
+      'semáforo, di: cómo está el semáforo. Para leer un letrero o una hoja, '
+      'apunta hacia el texto y di: lee el texto. Los huecos no los detecto: usa '
+      'siempre tu bastón. Para salir, di volver.'
+      '${widget.extraHelp == null ? '' : ' ${widget.extraHelp}'}';
 
   @override
-  String? get voiceEnterMessage => widget.embedded
+  String? get voiceEnterMessage => widget.embedded || !widget.announceEnter
       ? null
+      : widget.readTextOnOpen
+      ? 'Cámara abierta. Apunta el teléfono hacia el texto y quédate quieto '
+            'un momento.'
       : widget.lookingForTrafficLight
       ? 'Cámara abierta. Apunta el teléfono hacia el frente, un poco hacia '
             'arriba, y quédate quieto un momento: en cuanto vea el semáforo '
@@ -110,10 +160,18 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
     switch (command.intent) {
       case VoiceIntent.describe:
         _describeEnvironment();
+      case VoiceIntent.findObject:
+        final message = findObjectMessage(
+          _lease.engine.scene,
+          DateTime.now(),
+          command,
+        );
+        setState(() => _lastDescription = message);
+        unawaited(_speak(message));
       case VoiceIntent.trafficLight:
-        final message = trafficLightStatusMessage(
-          _trafficLights.current,
-          conflict: _trafficLights.currentConflict,
+        final message = trafficLightQueryMessage(
+          _lease.engine.scene,
+          DateTime.now(),
         );
         setState(() => _lastAlertText = message);
         unawaited(_speak(message));
@@ -122,31 +180,29 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
       case VoiceIntent.unmuteAlerts:
         _setAlertsEnabled(true);
       default:
-        return false;
+        return await widget.onVoiceCommand?.call(command) ?? false;
     }
     return true;
   }
 
+  @override
+  void didUpdateWidget(CameraPreviewScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Al empezar o terminar la ruta cambia el ritmo de la narración.
+    _lease.narratorConfig = widget.narratorConfig;
+  }
+
   /// Avisos de peligro (F5) y narración continua de la escena. Activos por
-  /// defecto; «silencia los avisos» calla los dos.
-  bool _alertsEnabled = true;
+  /// defecto; «silencia los avisos» calla los dos. Lo que la cámara dice sola
+  /// lo decide [AutomaticAnnouncements] (de toda la app) y suena por el
+  /// árbitro de voz; esta pantalla solo dice si está activo y muestra el
+  /// último aviso.
+  bool get _alertsEnabled => _lease.alertsEnabled;
   String? _lastAlertText;
-  final HazardAlertManager _alerts = HazardAlertManager();
-  late final SceneNarrator _narrator = SceneNarrator(widget.narratorConfig);
-
-  /// Color de los semáforos que ve YOLO, según la red de semáforos.
-  final TrafficLightAnnouncer _trafficLights = TrafficLightAnnouncer();
-
-  /// Mark está diciendo un aviso (peligro o semáforo): el semáforo espera a
-  /// que termine en vez de cortarlo.
-  bool _urgentSpeaking = false;
-  int _urgentSpeechId = 0;
 
   void _setAlertsEnabled(bool value) {
-    setState(() => _alertsEnabled = value);
-    _alerts.reset();
-    _narrator.reset();
-    _trafficLights.reset();
+    setState(() => _lease.alertsEnabled = value);
+    _lease.requestAnnouncementReset();
     unawaited(
       _speak(
         value
@@ -156,62 +212,15 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
     );
   }
 
-  /// La narración no interrumpe a Mark mientras habla, escucha o conversa con
-  /// la persona (le puede seguir hablando sin decir su nombre); los avisos de
-  /// peligro sí.
-  bool get _voiceFreeForNarration {
-    final voice = voiceAssistant;
-    return voice == null ||
-        (!voice.inConversation &&
-            (voice.activity == VoiceActivity.idle ||
-                voice.listeningInBackground));
-  }
-
-  void _runAutomaticSpeech(
-    MobilitySnapshot snapshot,
-    List<HazardAssessment> assessments,
-  ) {
-    if (!_alertsEnabled) return;
-    final alert = _alerts.evaluate(
-      snapshot: snapshot,
-      assessments: assessments,
-      now: snapshot.timestamp,
-    );
-    if (alert != null) {
-      _narrator.markSpoken(snapshot.timestamp);
-      _announceAlert(alert);
-      return;
-    }
-    // El semáforo va después de los peligros y antes de la narración: la
-    // interrumpe, pero no corta un aviso que Mark esté diciendo.
-    if (!_urgentSpeaking) {
-      final light = _trafficLights.take(snapshot.timestamp);
-      if (light != null) {
-        _narrator.markSpoken(snapshot.timestamp);
-        _announceAlert(
-          HazardAlert(
-            kind: HazardAlertKind.trafficLight,
-            message: light.message,
-          ),
-          heavy: light.state == TrafficLightState.red,
-        );
-        return;
-      }
-    }
-    if (!_voiceFreeForNarration) return;
-    final narration = _narrator.evaluate(
-      snapshot: snapshot,
-      assessments: assessments,
-      now: snapshot.timestamp,
-    );
-    if (narration != null) unawaited(_speak(narration));
-  }
-
-  /// Habla por Mark; sin asistente, por el lector de pantalla. Termina
+  /// Habla por Ethan; sin asistente, por el lector de pantalla. Termina
   /// cuando acaba de decirlo.
   Future<void> _speak(String text) {
     final voice = voiceAssistant;
     if (voice != null) return voice.say(text);
+    return _announceWithoutVoice(text);
+  }
+
+  Future<void> _announceWithoutVoice(String text) {
     if (!mounted) return Future.value();
     return SemanticsService.sendAnnouncement(
       View.of(context),
@@ -220,186 +229,162 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
     );
   }
 
-  void _announceAlert(HazardAlert alert, {bool heavy = false}) {
-    unawaited(switch (alert.kind) {
-      HazardAlertKind.object ||
-      HazardAlertKind.blocked ||
-      HazardAlertKind.closeSurface => HapticFeedback.heavyImpact(),
-      _ when heavy => HapticFeedback.heavyImpact(),
-      _ => HapticFeedback.mediumImpact(),
-    });
+  /// La cámara emitió un aviso (peligro o semáforo) por esta pantalla.
+  void _onAlert(HazardAlert alert, Future<void> spoken) {
+    if (!mounted) return;
     setState(() => _lastAlertText = alert.message);
-    final spoken = _speak(alert.message);
-    final id = ++_urgentSpeechId;
-    _urgentSpeaking = true;
-    spoken.whenComplete(() {
-      if (id == _urgentSpeechId) _urgentSpeaking = false;
-    });
     widget.onAlert?.call(alert, spoken);
-    unawaited(spoken);
   }
 
-  late final CameraService _cameraService;
-  late final ObjectDetectionService _detectionService;
-  late final AnalysisCoordinator _analysisCoordinator;
+  /// La percepción compartida de la app (cámara, YOLO, Depth, SegFormer,
+  /// movilidad y riesgo). Esta pantalla la usa con un lease: al salir lo
+  /// suelta y, si otra pantalla la toma enseguida, la cámara y los modelos
+  /// siguen cargados. Sin [PerceptionScope] (pantalla montada sola) usa un
+  /// host propio, con sus propios avisos, que se cierra con ella.
+  late PerceptionLease _lease;
+  PerceptionHost? _ownHost;
+  AutomaticAnnouncements? _ownAnnouncements;
+  PerceptionHost? _host;
+  bool _perceptionAcquired = false;
+
+  /// La percepción que usa esta pantalla, para quien la contiene (y los
+  /// tests).
+  PerceptionEngine get perception => _lease.engine;
+
+  /// Esta pantalla muestra la cámara (si otra la tomó, deja de mostrarla:
+  /// nunca hay dos vistas previas sobre el mismo controlador).
+  bool get showsPreview => _lease.showsPreview;
+
+  /// Esta pantalla dice los avisos y la narración (solo una a la vez).
+  bool get speaksAutomatically => _lease.speaksAutomatically;
+
+  /// Lo que se dibuja: el último resultado de YOLO y la movilidad.
   final ValueNotifier<DetectionResult?> _detectionResult = ValueNotifier(null);
 
-  /// Proximidad, corredor y seguimiento (F1–F3), base de los avisos.
-  final MobilityPerception _mobility = MobilityPerception();
+  /// Cajas sobre la cámara: solo las más relevantes ([visibleDetections]);
+  /// todas siguen en la escena. En el modo investigación se ven todas.
+  final ValueNotifier<List<DetectedObject>> _visibleObjects = ValueNotifier(
+    const [],
+  );
+
+  List<DetectedObject> _visibleFor(SceneState scene) =>
+      widget.fusionTrace != null || widget.hazardTrace != null
+      ? scene.objects
+      : visibleDetections(scene);
   final ValueNotifier<MobilitySnapshot?> _mobilitySnapshot = ValueNotifier(
     null,
   );
-
-  /// Riesgo heurístico por objeto (F4); los avisos (F5) usan su nivel.
-  static const _hazardScorer = HazardScorer();
-  String? _detectionError;
   String? _lastDescription;
-  int _viewGeneration = 0;
-  bool _acceptDetectionResults = true;
-  TracedDepthAnalyzer? _tracedDepth;
-  TracedSegmentationAnalyzer? _tracedSegmentation;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _detectionService = ObjectDetectionService(onFatalError: _onDetectionError);
-    final trace = widget.fusionTrace;
-    if (trace != null) {
-      trace.startCamera(_viewGeneration);
-      _tracedDepth = TracedDepthAnalyzer(DepthAnalysisService(), trace);
-      _tracedSegmentation = TracedSegmentationAnalyzer(
-        SegmentationAnalysisService(),
-        trace,
-      );
-    }
-    _analysisCoordinator =
-        AnalysisCoordinator(
-            depthAnalyzer: _tracedDepth,
-            segmentationAnalyzer: _tracedSegmentation,
-          )
-          ..addListener(_onAnalysisChanged)
-          ..startGeneration(_viewGeneration);
-    _cameraService = CameraService()..addListener(_onCameraChanged);
-    _cameraService.initialize(onFrame: _onFrame);
   }
 
-  Future<void> _onFrame(CameraImage image) async {
-    final frameGeneration = _viewGeneration;
-    if (!_acceptDetectionResults) return;
-    final controller = _cameraService.controller;
-    if (controller == null) return;
-    final trace = widget.fusionTrace;
-    final frame = trace?.acceptFrame();
-    var startedUs = trace?.timeline.clock.nowUs ?? 0;
-    final result = await _detectionService.detect(
-      image,
-      rotationDegrees: _cameraImageRotation(controller),
-      onTraceEvent: trace == null
-          ? null
-          : (event) {
-              if (frameGeneration != trace.generation) return;
-              if (event == 'started') {
-                startedUs = trace.timeline.clock.nowUs;
-              } else if (event == 'error' || event == 'fatal_error') {
-                trace.detectionError(frame!, startedUs);
-              } else if (event == 'unavailable' ||
-                  event == 'initialization_failed' ||
-                  event == 'inactive') {
-                trace.detectionUnavailable(event);
-              } else {
-                trace.detectionSkipped(event);
-              }
-            },
-    );
-    final currentGeneration = cameraResultBelongsToSession(
-      frameGeneration: frameGeneration,
-      currentGeneration: _viewGeneration,
-      active: _acceptDetectionResults,
-    );
-    if (result != null && mounted && currentGeneration) {
-      if (frame != null) trace!.detectionResult(frame, startedUs, result);
-      if (result.orientedRgbFrame case final rgb?) {
-        _tracedDepth?.nextFrame = frame;
-        _tracedSegmentation?.nextFrame = frame;
-        final depthSchedule = _analysisCoordinator.tryScheduleDepth(
-          orientedRgb: rgb,
-          width: result.frameWidth,
-          height: result.frameHeight,
-          generation: frameGeneration,
-        );
-        final segmentationSchedule = _analysisCoordinator
-            .tryScheduleSegmentation(
-              orientedRgb: rgb,
-              width: result.frameWidth,
-              height: result.frameHeight,
-              generation: frameGeneration,
-            );
-        if (trace != null) {
-          if (depthSchedule != DepthScheduleResult.accepted) {
-            trace.depth = trace.depth.skipped(depthSchedule.name);
-          }
-          if (segmentationSchedule != SegmentationScheduleResult.accepted) {
-            trace.segmentation = trace.segmentation.skipped(
-              segmentationSchedule.name,
-            );
-          }
-        }
-      }
-      _detectionResult.value = result;
-      final depth = _analysisCoordinator.latestDepth;
-      final segmentation = _analysisCoordinator.latestSegmentation;
-      final mobility = _mobility.update(
-        objects: result.objects,
-        frameWidth: result.frameWidth,
-        frameHeight: result.frameHeight,
-        generation: frameGeneration,
-        timestamp: DateTime.now(),
-        depth: depth,
-        segmentation: segmentation,
-        // El buffer es prestado: se mide ahora, antes del siguiente frame.
-        exposure: switch (result.orientedRgbFrame) {
-          final rgb? => measureFrameExposure(
-            rgb,
-            width: result.frameWidth,
-            height: result.frameHeight,
-          ),
-          null => null,
-        },
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_perceptionAcquired) return;
+    _perceptionAcquired = true;
+    final reader = TextReaderScope.read(context);
+    var host = PerceptionScope.maybeOf(context);
+    if (host == null) {
+      host = _ownHost = PerceptionHost(
+        releaseGrace: Duration.zero,
+        textReader: reader,
+        observeLifecycle: false,
       );
-      _mobilitySnapshot.value = mobility;
-      _trafficLights.observe(result.objects, mobility.timestamp);
-      final assessments = _hazardScorer.assessSnapshot(mobility);
-      widget.hazardTrace?.recordHazardAssessments(
-        mobility,
-        assessments,
-        frame: frame,
-        depthTimestamp: depth?.timestamp,
-        segmentationTimestamp: segmentation?.timestamp,
-        yoloPipeline: result.metrics.total,
+      final voice = voiceAssistant;
+      _ownAnnouncements = AutomaticAnnouncements(
+        host: host,
+        arbiter:
+            voice?.speech ??
+            SpeechArbiter(
+              speak: (text, {required listenAfter, turn}) =>
+                  _announceWithoutVoice(text),
+            ),
+        voiceFree: () => voiceFreeForNarration(voiceAssistant),
+        observeLifecycle: false,
       );
-      _runAutomaticSpeech(mobility, assessments);
-      if (result.debugRgbFrame case final bytes?) {
-        final size = DetectionConfig.inputSize;
-        final rgba = Uint8List(size * size * 4);
-        for (var source = 0, target = 0; source < bytes.length; source += 3) {
-          rgba[target++] = bytes[source];
-          rgba[target++] = bytes[source + 1];
-          rgba[target++] = bytes[source + 2];
-          rgba[target++] = 255;
-        }
-        ui.decodeImageFromPixels(
-          rgba,
-          size,
-          size,
-          ui.PixelFormat.rgba8888,
-          _showDebugInputFrame,
-        );
+    }
+    _host = host;
+    _lease =
+        host.acquire(
+            widget.fusionTrace != null || widget.hazardTrace != null
+                ? 'investigación'
+                : widget.embedded
+                ? 'cámara de la navegación'
+                : 'explorar entorno',
+            preview: true,
+            speech: AutomaticSpeechMode.full,
+            narratorConfig: widget.narratorConfig,
+            fusionTrace: widget.fusionTrace,
+            hazardTrace: widget.hazardTrace,
+          )
+          ..onScene = _onScene
+          ..onAlert = _onAlert;
+    host.addListener(_onPerceptionChanged);
+    // Si otra pantalla ya la usaba, se dibuja su última escena mientras llega
+    // la siguiente (solo si es reciente).
+    final scene = _lease.engine.scene;
+    if (scene.isFresh(DateTime.now())) {
+      _visibleObjects.value = _visibleFor(scene);
+      _detectionResult.value = scene.detection;
+      _mobilitySnapshot.value = scene.mobility;
+    }
+    if (reader != null && widget.readTextOnOpen) {
+      unawaited(_readTextWhenReady(reader));
+    }
+  }
+
+  /// Abierta por «lee el texto»: espera la cámara, a que Ethan termine de decir
+  /// cómo apuntar y un momento para que se ajusten el enfoque y la luz.
+  Future<void> _readTextWhenReady(TextReader reader) async {
+    final opened = DateTime.now();
+    while (mounted) {
+      final waited = DateTime.now().difference(opened);
+      final speaking =
+          voiceAssistant?.activity == VoiceActivity.speaking &&
+          waited < const Duration(seconds: 8);
+      if (_lease.engine.camera.isReady &&
+          waited >= const Duration(milliseconds: 1500) &&
+          !speaking) {
+        await reader.readAloud(_speak);
+        return;
       }
-    } else if (result != null && !currentGeneration && kDebugMode) {
-      debugPrint(
-        'NAVI-EYES.CameraLifecycle: generation=$_viewGeneration '
-        'late inference ignored',
+      if (waited > const Duration(seconds: 15)) {
+        await _speak(TextReader.errorMessage);
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+  }
+
+  /// Cada escena nueva: se dibuja (lo que se dice lo decide
+  /// [AutomaticAnnouncements]).
+  void _onScene(SceneState scene) {
+    if (!mounted) return;
+    final result = scene.detection!;
+    _visibleObjects.value = _visibleFor(scene);
+    _detectionResult.value = result;
+    _mobilitySnapshot.value = scene.mobility;
+    if (!_lease.speaksAutomatically) return;
+    if (result.debugRgbFrame case final bytes?) {
+      final size = DetectionConfig.inputSize;
+      final rgba = Uint8List(size * size * 4);
+      for (var source = 0, target = 0; source < bytes.length; source += 3) {
+        rgba[target++] = bytes[source];
+        rgba[target++] = bytes[source + 1];
+        rgba[target++] = bytes[source + 2];
+        rgba[target++] = 255;
+      }
+      ui.decodeImageFromPixels(
+        rgba,
+        size,
+        size,
+        ui.PixelFormat.rgba8888,
+        _showDebugInputFrame,
       );
     }
   }
@@ -430,86 +415,40 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
     ).whenComplete(image.dispose);
   }
 
-  int _cameraImageRotation(CameraController controller) {
-    const orientationDegrees = <DeviceOrientation, int>{
-      DeviceOrientation.portraitUp: 0,
-      DeviceOrientation.landscapeLeft: 90,
-      DeviceOrientation.portraitDown: 180,
-      DeviceOrientation.landscapeRight: 270,
-    };
-    final deviceDegrees =
-        orientationDegrees[controller.value.deviceOrientation] ?? 0;
-    final sensorDegrees = controller.description.sensorOrientation;
-    if (controller.description.lensDirection == CameraLensDirection.front) {
-      return (sensorDegrees + deviceDegrees) % 360;
-    }
-    return (sensorDegrees - deviceDegrees + 360) % 360;
-  }
-
-  void _onCameraChanged() {
+  /// Cambió la cámara, Depth/SegFormer, hubo un error de YOLO o cambió qué
+  /// pantalla muestra la cámara: se redibuja.
+  void _onPerceptionChanged() {
     if (mounted) setState(() {});
-  }
-
-  void _onAnalysisChanged() {
-    if (mounted) setState(() {});
-  }
-
-  void _onDetectionError(String message) {
-    if (mounted) setState(() => _detectionError = message);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // `inactive` no suspende la cámara: Android lo emite también mientras se
-    // muestra un diálogo encima de la app (p. ej. el permiso de cámara la
-    // primera vez), y suspender ahí interrumpía la inicialización en curso.
+    // La cámara la suspende y reanuda el host y lo que se dice se reinicia en
+    // AutomaticAnnouncements; aquí solo se limpia lo dibujado. `inactive` no
+    // cuenta (diálogos del sistema).
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      _acceptDetectionResults = false;
-      widget.fusionTrace?.suspendCamera();
-      _viewGeneration++;
-      _mobility.reset();
-      _alerts.reset();
-      _narrator.reset();
-      _trafficLights.reset();
+      _ownHost?.didChangeAppLifecycleState(state);
+      _ownAnnouncements?.didChangeAppLifecycleState(state);
       _mobilitySnapshot.value = null;
-      _analysisCoordinator.suspendGeneration(_viewGeneration);
-      unawaited(_cameraService.suspend());
     } else if (state == AppLifecycleState.resumed) {
-      _acceptDetectionResults = true;
-      _viewGeneration++;
-      _mobility.reset();
-      _alerts.reset();
-      _narrator.reset();
-      _trafficLights.reset();
-      widget.fusionTrace?.startCamera(_viewGeneration);
-      _analysisCoordinator.startGeneration(_viewGeneration);
-      unawaited(_cameraService.resume());
+      _ownHost?.didChangeAppLifecycleState(state);
+      _ownAnnouncements?.didChangeAppLifecycleState(state);
     }
   }
 
   @override
   void dispose() {
-    _acceptDetectionResults = false;
-    widget.fusionTrace?.suspendCamera();
-    _viewGeneration++;
     WidgetsBinding.instance.removeObserver(this);
-    _cameraService.removeListener(_onCameraChanged);
-    _analysisCoordinator.removeListener(_onAnalysisChanged);
+    _host?.removeListener(_onPerceptionChanged);
+    _lease.release();
+    _ownAnnouncements?.dispose();
+    _ownHost?.dispose();
     _detectionResult.dispose();
+    _visibleObjects.dispose();
     _mobilitySnapshot.dispose();
-    unawaited(_shutdown());
     super.dispose();
-  }
-
-  Future<void> _shutdown() async {
-    // Primero deja de entregar CameraImage; el intérprete se cierra después de
-    // que una inferencia activa haya terminado.
-    await _cameraService.close();
-    _cameraService.dispose();
-    _detectionService.dispose();
-    await _analysisCoordinator.close();
   }
 
   @override
@@ -536,7 +475,8 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
   }
 
   Widget _buildContent() {
-    switch (_cameraService.status) {
+    final camera = _lease.engine.camera;
+    switch (camera.status) {
       case CameraServiceStatus.idle:
       case CameraServiceStatus.initializing:
       case CameraServiceStatus.stopping:
@@ -559,19 +499,23 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
           ),
         );
       case CameraServiceStatus.ready:
-        final controller = _cameraService.controller!;
+        final controller = camera.controller!;
         return Column(
           children: [
+            ?widget.topOverlay,
             Expanded(
               child: Stack(
                 fit: StackFit.expand,
                 children: [
                   ColoredBox(
                     color: Colors.black,
-                    child: _CameraViewport(
-                      controller: controller,
-                      resultListenable: _detectionResult,
-                    ),
+                    child: _lease.showsPreview
+                        ? _CameraViewport(
+                            controller: controller,
+                            resultListenable: _detectionResult,
+                            visibleObjects: _visibleObjects,
+                          )
+                        : const SizedBox.expand(),
                   ),
                   const Positioned(left: 16, bottom: 16, child: _CameraBadge()),
                 ],
@@ -591,10 +535,12 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
                 ),
                 child: _EnvironmentPanel(
                   resultListenable: _detectionResult,
-                  detectionError: _detectionError,
+                  detectionError: _lease.engine.detectionError,
                   onDescribe: _describeEnvironment,
                   lastDescription: _lastDescription,
                   technicalDetails: _technicalDetails(),
+                  extraActions: widget.panelActions,
+                  header: widget.panelHeader,
                   alertsEnabled: _alertsEnabled,
                   onToggleAlerts: () => _setAlertsEnabled(!_alertsEnabled),
                   lastAlert: _lastAlertText,
@@ -605,10 +551,22 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
       case CameraServiceStatus.permissionDenied:
       case CameraServiceStatus.unavailable:
       case CameraServiceStatus.error:
-        return _CameraErrorView(
-          status: _cameraService.status,
-          technicalMessage: _cameraService.errorMessage,
-          onRetry: _cameraService.initialize,
+        final error = _CameraErrorView(
+          status: camera.status,
+          technicalMessage: camera.errorMessage,
+          onRetry: camera.initialize,
+        );
+        if (widget.topOverlay == null &&
+            widget.panelHeader == null &&
+            widget.panelActions.isEmpty) {
+          return error;
+        }
+        return _WithoutCamera(
+          overlay: widget.topOverlay,
+          header: widget.panelHeader,
+          note: widget.withoutCameraNote,
+          actions: widget.panelActions,
+          child: error,
         );
       case CameraServiceStatus.disposed:
         return const SizedBox.shrink();
@@ -619,7 +577,7 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
   /// el asistente de voz (que usa TalkBack si está activo); sin asistente, se
   /// envía como anuncio de accesibilidad.
   void _describeEnvironment() {
-    final description = describeDetections(_detectionResult.value?.objects);
+    final description = describeScene(_lease.engine.scene, DateTime.now());
     setState(() => _lastDescription = description);
     final voice = voiceAssistant;
     if (voice != null) {
@@ -647,12 +605,14 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
           [
             mobilityTechnicalSummary(snapshot),
             if (snapshot != null)
-              hazardTechnicalSummary(_hazardScorer.assessSnapshot(snapshot)),
+              hazardTechnicalSummary(
+                PerceptionEngine.hazardScorer.assessSnapshot(snapshot),
+              ),
           ].join('\n'),
         ),
       ),
     ],
-    if (_detectionError case final error?) ...[
+    if (_lease.engine.detectionError case final error?) ...[
       const SizedBox(height: 8),
       Text('Error de detección: $error'),
     ],
@@ -661,7 +621,7 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
-          onPressed: _detectionService.requestDebugInputFrame,
+          onPressed: _lease.engine.detection.requestDebugInputFrame,
           icon: const Icon(Icons.bug_report),
           label: const Text('Ver tensor RGB'),
         ),
@@ -671,17 +631,17 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
 
   String _metricsText(DetectionResult? result) {
     if (result == null) return 'Cargando modelo y esperando detecciones…';
-    final depth = _analysisCoordinator.latestDepth;
+    final depth = _lease.engine.analysis.latestDepth;
     final depthText = depth == null
-        ? (_analysisCoordinator.depthError ?? 'Depth: esperando muestra')
+        ? (_lease.engine.analysis.depthError ?? 'Depth: esperando muestra')
         : 'Depth total: ${depth.totalTime.inMilliseconds} ms · '
               'proximidad relativa '
               'L:${depth.leftProximity.toStringAsFixed(2)} '
               'F:${depth.frontProximity.toStringAsFixed(2)} '
               'R:${depth.rightProximity.toStringAsFixed(2)}';
-    final segmentation = _analysisCoordinator.latestSegmentation;
+    final segmentation = _lease.engine.analysis.latestSegmentation;
     final segmentationText = segmentation == null
-        ? (_analysisCoordinator.segmentationError ??
+        ? (_lease.engine.analysis.segmentationError ??
               'SegFormer: esperando muestra')
         : () {
             final classes = segmentation.presentClasses.toList()
@@ -701,6 +661,82 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
         'Rate: ${result.inferencesPerSecond.clamp(0, double.infinity).toStringAsFixed(1)} inf/s · '
         'Objetos: ${result.objects.length}\n$depthText\n$segmentationText';
   }
+}
+
+/// Lo que se dice cuando la escena ya no es reciente: nunca se describe una
+/// escena vieja como si fuera lo que hay delante ahora.
+const staleSceneMessage =
+    'Todavía no tengo una imagen reciente de la cámara. Pregúntame de nuevo '
+    'en un momento.';
+
+/// «¿Qué hay frente a mí?» sobre la escena de la percepción: solo si es
+/// reciente.
+String describeScene(SceneState scene, DateTime now) {
+  if (!scene.hasResult) return describeDetections(null);
+  if (!scene.isFresh(now)) return staleSceneMessage;
+  return describeDetections(scene.objects);
+}
+
+/// «¿Hay una persona en frente?» sobre la escena: sí y dónde, o que la
+/// cámara no la ve. Nunca dice que no hay nada ni que el camino está libre:
+/// la cámara puede no ver algo.
+String findObjectMessage(SceneState scene, DateTime now, VoiceCommand command) {
+  final word = command.object ?? '';
+  final label = objectLabelFor(normalizeSpeech(word).trim());
+  final names = label == null ? null : objectNames[label];
+  if (label == null || names == null) {
+    return 'No sé reconocer eso con la cámara. ${describeScene(scene, now)}';
+  }
+  if (!scene.hasResult) return describeDetections(null);
+  if (!scene.isFresh(now)) return staleSceneMessage;
+  final found = scene.objects.where((o) => o.label == label).toList();
+  final asked = _askedZone(command.raw);
+  if (found.isEmpty) {
+    return 'No veo ${names.none} en la cámara ahora mismo.';
+  }
+  final zones = [
+    for (final zone in [
+      HorizontalPosition.center,
+      HorizontalPosition.left,
+      HorizontalPosition.right,
+    ])
+      if (found.any((o) => o.horizontalPosition == zone)) zone,
+  ];
+  final where = zones.map(_whereName).join(' y ');
+  if (asked != null && !zones.contains(asked)) {
+    return '${_capitalized(_whereName(asked))} no, pero veo '
+        '${found.length == 1 ? names.one : '${found.length} ${names.many}'} '
+        '$where.';
+  }
+  return found.length == 1
+      ? 'Sí, hay ${names.one} $where.'
+      : 'Sí, veo ${found.length} ${names.many}: $where.';
+}
+
+/// El lado por el que se preguntó («en frente», «a la derecha»), si lo hay.
+HorizontalPosition? _askedZone(String raw) {
+  final text = normalizeSpeech(raw);
+  if (RegExp(r'\b(frente|enfrente|delante|adelante)\b').hasMatch(text)) {
+    return HorizontalPosition.center;
+  }
+  if (RegExp(r'\bizquierda\b').hasMatch(text)) return HorizontalPosition.left;
+  if (RegExp(r'\bderecha\b').hasMatch(text)) return HorizontalPosition.right;
+  return null;
+}
+
+String _whereName(HorizontalPosition zone) => switch (zone) {
+  HorizontalPosition.left => 'a tu izquierda',
+  HorizontalPosition.center => 'de frente',
+  HorizontalPosition.right => 'a tu derecha',
+};
+
+/// «¿Cómo está el semáforo?» sobre la escena: solo si es reciente.
+String trafficLightQueryMessage(SceneState scene, DateTime now) {
+  if (scene.hasResult && !scene.isFresh(now)) return staleSceneMessage;
+  return trafficLightStatusMessage(
+    scene.trafficLight,
+    conflict: scene.trafficLightConflict,
+  );
 }
 
 /// Texto con las detecciones agrupadas por zona (izquierda, frente, derecha).
@@ -748,6 +784,66 @@ String _zoneName(HorizontalPosition zone) => switch (zone) {
 
 String _capitalized(String text) =>
     text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+
+/// Margen inferior de los paneles: el panel de Ethan aparece encima mientras
+/// habla o escucha; así lo último (p. ej. «Detener navegación») se puede
+/// subir por encima de él y nunca queda tapado.
+const _panelBottomPadding = 16 + VoicePanel.overlap;
+
+/// Sin cámara (sin permiso, sin cámara o con error): el mensaje de siempre
+/// y, si la hay, la ruta y sus acciones, que siguen funcionando.
+class _WithoutCamera extends StatelessWidget {
+  const _WithoutCamera({
+    required this.overlay,
+    required this.header,
+    required this.note,
+    required this.actions,
+    required this.child,
+  });
+
+  final Widget? overlay;
+  final Widget? header;
+  final String? note;
+  final List<Widget> actions;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (overlay case final banner?)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: banner,
+        ),
+      Expanded(child: child),
+      if (actions.isNotEmpty || header != null)
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, _panelBottomPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ?header,
+                if (note case final text?) ...[
+                  StatusLine(
+                    tone: StatusTone.warning,
+                    text: text,
+                    liveRegion: false,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                ...actions,
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+}
 
 class _CameraBadge extends StatelessWidget {
   const _CameraBadge();
@@ -846,7 +942,15 @@ class _EnvironmentPanel extends StatelessWidget {
     required this.alertsEnabled,
     required this.onToggleAlerts,
     required this.lastAlert,
+    this.extraActions = const [],
+    this.header,
   });
+
+  /// Acciones de la pantalla que contiene la cámara (la ruta activa).
+  final List<Widget> extraActions;
+
+  /// Lo primero del panel (el texto leído).
+  final Widget? header;
 
   final ValueListenable<DetectionResult?> resultListenable;
   final String? detectionError;
@@ -856,7 +960,7 @@ class _EnvironmentPanel extends StatelessWidget {
   final bool alertsEnabled;
   final VoidCallback onToggleAlerts;
 
-  /// Último aviso dicho por Mark. Sin liveRegion: ya se habló y el lector de
+  /// Último aviso dicho por Ethan. Sin liveRegion: ya se habló y el lector de
   /// pantalla lo repetiría.
   final String? lastAlert;
 
@@ -870,7 +974,7 @@ class _EnvironmentPanel extends StatelessWidget {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       ),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, _panelBottomPadding),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -887,6 +991,7 @@ class _EnvironmentPanel extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
+            ?header,
             Semantics(
               header: true,
               child: Text('Resumen del entorno', style: textTheme.titleMedium),
@@ -946,6 +1051,11 @@ class _EnvironmentPanel extends StatelessWidget {
                   color: scheme.onSurfaceVariant,
                 ),
               ),
+            if (extraActions.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              ...extraActions,
+              const SizedBox(height: 12),
+            ],
             const SizedBox(height: 4),
             SecondaryActionButton(
               label: alertsEnabled
@@ -1074,10 +1184,14 @@ class _CameraViewport extends StatefulWidget {
   const _CameraViewport({
     required this.controller,
     required this.resultListenable,
+    required this.visibleObjects,
   });
 
   final CameraController controller;
   final ValueListenable<DetectionResult?> resultListenable;
+
+  /// Se actualiza junto con [resultListenable] (antes que él).
+  final ValueListenable<List<DetectedObject>> visibleObjects;
 
   @override
   State<_CameraViewport> createState() => _CameraViewportState();
@@ -1125,8 +1239,10 @@ class _CameraViewportState extends State<_CameraViewport> {
                   Positioned.fill(
                     child: CustomPaint(
                       painter: _DetectionOverlayPainter(
-                        objects: DetectionConfig.showDevelopmentOverlay
-                            ? result?.objects ?? const []
+                        objects:
+                            DetectionConfig.showDevelopmentOverlay &&
+                                result != null
+                            ? widget.visibleObjects.value
                             : const [],
                         transform: transform,
                         boxColor: NaviColors.of(context).detectionBox,

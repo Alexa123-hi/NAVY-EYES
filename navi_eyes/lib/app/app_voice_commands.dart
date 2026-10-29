@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import '../models/location_observation.dart';
 import '../models/navigation_route.dart';
 import '../screens/camera_preview_screen.dart';
-import '../screens/navigation_screen.dart';
+import '../screens/environment_screen.dart';
 import '../services/location/location_service.dart';
+import '../services/ocr/text_reader.dart';
+import '../services/perception/perception_host.dart';
 import '../services/voice/voice_assistant.dart';
 import '../services/voice/voice_commands.dart';
 import '../services/weather/weather_service.dart';
+import 'theme_controller.dart';
 
 /// Órdenes que valen en cualquier pantalla: moverse por la app. Las pantallas
 /// atienden primero las suyas.
@@ -17,16 +20,41 @@ class AppVoiceCommands implements VoiceCommandHandler {
     required this.navigator,
     Future<LocationObservation> Function()? currentLocation,
     OpenMeteoWeatherService? weather,
-  }) : _currentLocation = currentLocation ?? LocationService().currentLocation,
-       _weather = weather ?? OpenMeteoWeatherService();
+    TextReader? textReader,
+    this.perception,
+    this.theme,
+    Brightness Function()? platformBrightness,
+  }) : _platformBrightness =
+           platformBrightness ??
+           (() =>
+               WidgetsBinding.instance.platformDispatcher.platformBrightness),
+       _currentLocation = currentLocation ?? LocationService().currentLocation,
+       _weather = weather ?? OpenMeteoWeatherService(),
+       textReader = textReader ?? TextReader();
 
   final VoiceAssistant voice;
+
+  /// El tema de la app («modo oscuro», «modo claro»).
+  final ThemeController? theme;
+  final Brightness Function() _platformBrightness;
+
+  /// OCR bajo demanda («lee el texto») con la cámara que esté abierta.
+  final TextReader textReader;
+
+  /// La percepción de la app: si una pantalla la está usando (también la
+  /// navegación mientras se busca el destino, sin cámara visible), «¿qué hay
+  /// frente a mí?», el semáforo y «lee el texto» la consultan sin cambiar de
+  /// pantalla.
+  final PerceptionHost? perception;
+
+  /// Hay percepción en uso que se puede consultar.
+  bool get _perceiving => perception?.isHeld ?? false;
   final NavigatorState? Function() navigator;
   final Future<LocationObservation> Function() _currentLocation;
   final OpenMeteoWeatherService _weather;
 
   @override
-  String get voiceScreenName => 'Mark';
+  String get voiceScreenName => 'Ethan';
 
   @override
   String get voiceScreenHelp => '';
@@ -38,20 +66,57 @@ class AppVoiceCommands implements VoiceCommandHandler {
         await _back();
       case VoiceIntent.home:
         await _home();
-      case VoiceIntent.openCamera || VoiceIntent.describe:
-        _open(const CameraPreviewScreen());
+      // Con la percepción en uso se responde con su escena (solo si es
+      // reciente: nunca se describe una escena vieja como actual).
+      case VoiceIntent.describe when _perceiving:
+        await voice.say(describeScene(perception!.scene!, DateTime.now()));
+      case VoiceIntent.findObject when _perceiving:
+        await voice.say(
+          findObjectMessage(perception!.scene!, DateTime.now(), command),
+        );
+      case VoiceIntent.trafficLight when _perceiving:
+        await voice.say(
+          trafficLightQueryMessage(perception!.scene!, DateTime.now()),
+        );
+      case VoiceIntent.openCamera ||
+          VoiceIntent.describe ||
+          VoiceIntent.findObject:
+        _open(const EnvironmentScreen());
       // El semáforo se mira con la cámara: se abre Explorar entorno y, en
-      // cuanto lo vea, Mark dice el color y qué hacer.
+      // cuanto lo vea, Ethan dice el color y qué hacer.
       case VoiceIntent.trafficLight:
-        _open(const CameraPreviewScreen(lookingForTrafficLight: true));
-      // «¿Dónde estoy?» abre el mapa: la pantalla de navegación ubica a la
-      // persona, la muestra en el mapa y dice la dirección.
+        _open(const EnvironmentScreen(lookingForTrafficLight: true));
+      // Con una cámara abierta (Explorar entorno o la de la navegación) se lee
+      // lo que ve; si no, se abre Explorar entorno y lee en cuanto esté lista.
+      case VoiceIntent.readText:
+        if (textReader.hasCamera && (perception == null || _perceiving)) {
+          // Ligado al turno: si la persona interrumpe con otra orden, la
+          // lectura que termine tarde ya no se dice.
+          final turn = voice.turn;
+          await textReader.readAloud((text) => voice.say(text, turn: turn));
+        } else {
+          _open(const EnvironmentScreen(readTextOnOpen: true));
+        }
+      // Explorar entorno con la hoja de destino encima. «¿Dónde estoy?» la
+      // abre también: ubica a la persona, la muestra en el mapa y dice la
+      // dirección.
       case VoiceIntent.navigateTo || VoiceIntent.whereAmI:
-        _open(NavigationScreen(voiceCommand: command));
+        _open(
+          EnvironmentScreen(openDestination: true, destinationCommand: command),
+        );
       case VoiceIntent.openNavigation:
-        _open(const NavigationScreen());
+        _open(const EnvironmentScreen(openDestination: true));
       case VoiceIntent.weather:
         await _sayWeather();
+      case VoiceIntent.darkTheme:
+        await _setTheme(Brightness.dark);
+      case VoiceIntent.lightTheme:
+        await _setTheme(Brightness.light);
+      case VoiceIntent.toggleTheme:
+        final current = theme?.resolve(_platformBrightness());
+        await _setTheme(
+          current == Brightness.dark ? Brightness.light : Brightness.dark,
+        );
       case VoiceIntent.startNavigation ||
           VoiceIntent.stopNavigation ||
           VoiceIntent.remaining ||
@@ -72,16 +137,38 @@ class AppVoiceCommands implements VoiceCommandHandler {
     return true;
   }
 
+  /// Cambia el tema (en cualquier pantalla) y lo confirma.
+  Future<void> _setTheme(Brightness brightness) async {
+    final theme = this.theme;
+    final name = brightness == Brightness.dark ? 'oscuro' : 'claro';
+    if (theme == null) {
+      await voice.say('No puedo cambiar el tema en este momento.');
+      return;
+    }
+    if (theme.resolve(_platformBrightness()) == brightness) {
+      // Lo fija igual: así deja de seguir al sistema, como pidió.
+      theme.setBrightness(brightness);
+      await voice.say('Ya está en modo $name.');
+      return;
+    }
+    theme.setBrightness(brightness);
+    await voice.say('Modo $name activado.');
+  }
+
   /// Clima real de la ubicación actual (Open-Meteo).
   Future<void> _sayWeather() async {
     // Mientras se ubica y consulta, se avisa: así no queda en silencio.
     final locating = _currentLocation();
-    await voice.say('Déjame revisar el clima.');
+    // Las respuestas llegan tarde (GPS, red): si la persona ya pidió otra
+    // cosa o dijo «Ethan, para», no se dicen.
+    final turn = voice.turn;
+    Future<void> say(String text) => voice.say(text, turn: turn);
+    await say('Déjame revisar el clima.');
     final LocationObservation location;
     try {
       location = await locating;
     } on LocationServiceException catch (error) {
-      await voice.say(switch (error.status) {
+      await say(switch (error.status) {
         LocationAccessStatus.servicesDisabled =>
           'Para decirte el clima necesito tu ubicación, y está apagada. '
               'Actívala y pregúntame de nuevo.',
@@ -92,20 +179,20 @@ class AppVoiceCommands implements VoiceCommandHandler {
       });
       return;
     } on Object {
-      await voice.say('No pude saber dónde estás para consultar el clima.');
+      await say('No pude saber dónde estás para consultar el clima.');
       return;
     }
     if (!location.available) {
-      await voice.say('No pude saber dónde estás para consultar el clima.');
+      await say('No pude saber dónde estás para consultar el clima.');
       return;
     }
     try {
       final weather = await _weather.current(
         GeoPoint(location.latitude!, location.longitude!),
       );
-      await voice.say(weatherSpeech(weather));
+      await say(weatherSpeech(weather));
     } on Object {
-      await voice.say(
+      await say(
         'No pude consultar el clima ahora. Revisa tu conexión a Internet.',
       );
     }

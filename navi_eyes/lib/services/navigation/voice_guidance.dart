@@ -185,6 +185,9 @@ class VoiceGuidance {
   bool _imminentForStep = false;
   bool _arrivalNoticed = false;
   bool _arrived = false;
+
+  /// Ya dijo «Has llegado a tu destino» en la ruta actual.
+  bool get arrived => _arrived;
   DateTime? _lastDeviation;
   bool _disposed = false;
 
@@ -317,7 +320,7 @@ class VoiceGuidance {
   }
 
   /// La indicación del tramo actual y la maniobra que sigue, con la distancia
-  /// desde donde está la persona. `null` sin ruta. Mark la dice cuando se la
+  /// desde donde está la persona. `null` sin ruta. Ethan la dice cuando se la
   /// piden por voz («repíteme la instrucción»), aunque las indicaciones estén
   /// silenciadas.
   String? currentInstruction() {
@@ -421,6 +424,8 @@ String spokenInstruction(String instruction) {
 /// - «#» es «número» y los saltos de línea de Google son pausas.
 String speakable(String text) => text
     .replaceAll(RegExp(r'NAVI[- ]?EYES', caseSensitive: false), 'Navi')
+    // El asistente se llama «Ethan» y se pronuncia «Itan».
+    .replaceAll(RegExp(r'\bEthan\b'), 'Itan')
     .replaceAll(RegExp(r'\s*\n+\s*'), '. ')
     .replaceAllMapped(RegExp(r'(\d)\s*-\s*(\d)'), (m) => '${m[1]} ${m[2]}')
     .replaceAll('#', ' número ')

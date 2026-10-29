@@ -102,7 +102,7 @@ enum HazardAlertKind {
   trafficLight,
 }
 
-/// Frase lista para que Mark la diga.
+/// Frase lista para que Ethan la diga.
 class HazardAlert {
   const HazardAlert({required this.kind, required this.message, this.trackId});
 

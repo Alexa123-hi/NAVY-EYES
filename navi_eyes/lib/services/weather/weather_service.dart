@@ -117,7 +117,7 @@ String weatherDescription(int code) => switch (code) {
   _ => 'variable',
 };
 
-/// Lo que dice Mark sobre el clima: cómo está, si va a llover y, si llueve,
+/// Lo que dice Ethan sobre el clima: cómo está, si va a llover y, si llueve,
 /// el aviso que importa al caminar (piso resbaloso).
 String weatherSpeech(WeatherNow weather) {
   final temperature = weather.temperature.round();

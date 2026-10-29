@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../services/communication/announcement.dart';
 import '../services/voice/voice_assistant.dart';
 import '../theme/app_theme.dart';
 import 'motion.dart';
@@ -264,7 +265,7 @@ class _OrbPainter extends CustomPainter {
       old.frame != frame || old.scheme != scheme;
 }
 
-/// Panel flotante de Mark. Está oculto y aparece cuando lo llaman, cuando
+/// Panel flotante de Ethan. Está oculto y aparece cuando lo llaman, cuando
 /// escucha la orden, piensa o habla: sube desde abajo con rebote, crece y se
 /// ilumina con un borde de colores que gira. Al terminar espera un momento y
 /// se esconde con la animación al revés (así no parpadea entre frases).
@@ -281,6 +282,10 @@ class VoicePanel extends StatefulWidget {
 
   /// Tiempo que sigue visible después de terminar.
   static const hideDelay = Duration(milliseconds: 1500);
+
+  /// Alto que tapa abajo cuando aparece (contenido, borde y margen): las
+  /// pantallas dejan este espacio al final para que nada quede debajo.
+  static const overlap = _VoicePanelContent.minHeight + 2 * 2.5 + 12;
 
   @override
   State<VoicePanel> createState() => _VoicePanelState();
@@ -358,7 +363,7 @@ class _VoicePanelState extends State<VoicePanel> with TickerProviderStateMixin {
         },
       );
     }
-    // El borde gira solo mientras el panel está a la vista y Mark hace algo
+    // El borde gira solo mientras el panel está a la vista y Ethan hace algo
     // (escuchar en segundo plano no cuenta): no gasta batería quieto.
     final active = _wanted && widget.voice.activity != VoiceActivity.idle;
     if (active && motion) {
@@ -532,7 +537,7 @@ class _GlowFrame extends StatelessWidget {
 
 /// Contenido del panel: la esfera y lo que pasa. Todo el panel es el botón
 /// (fácil de encontrar al tacto): un toque para hablar, otro para terminar;
-/// si Mark está hablando, lo interrumpe para escucharte.
+/// si Ethan está hablando, lo interrumpe para escucharte.
 class _VoicePanelContent extends StatelessWidget {
   const _VoicePanelContent({required this.voice});
 
@@ -551,29 +556,29 @@ class _VoicePanelContent extends StatelessWidget {
         (activity == VoiceActivity.idle || voice.listeningInBackground);
     final hasWords = heard != null && heard.isNotEmpty;
     final example = voice.wakeWordRequired
-        ? 'Di «Mark» y tu orden, por ejemplo: Mark, llévame a la biblioteca'
+        ? 'Di «Ethan» y tu orden, por ejemplo: Ethan, llévame a la biblioteca'
         : 'Háblame cuando quieras. Di «ayuda» para ver opciones';
     final (title, detail, label, hint) = switch (activity) {
       _ when background && voice.inConversation => (
         'Te escucho',
         voice.listeningInBackground && hasWords
             ? heard
-            : 'Sigue hablándome, no hace falta decir «Mark»',
-        'Mark te escucha',
+            : 'Sigue hablándome, no hace falta decir «Ethan»',
+        'Ethan te escucha',
         'Puedes seguir hablando sin decir su nombre',
       ),
       _ when background => (
-        'Di «Mark» para hablarme',
+        'Di «Ethan» para hablarme',
         voice.listeningInBackground && hasWords ? heard : example,
-        'Mark te escucha cuando dices su nombre',
+        'Ethan te escucha cuando dices su nombre',
         voice.wakeWordRequired
-            ? 'Di Mark y tu orden. O toca dos veces para hablar ahora'
+            ? 'Di Ethan y tu orden. O toca dos veces para hablar ahora'
             : 'Habla cuando quieras. O toca dos veces para hablar ahora',
       ),
       VoiceActivity.idle => (
-        'Toca para hablar con Mark',
+        'Toca para hablar con Ethan',
         'Di «ayuda» para escuchar qué puedes pedir',
-        'Hablar con Mark',
+        'Hablar con Ethan',
         'Toca dos veces y di una orden, por ejemplo: llévame a la biblioteca',
       ),
       VoiceActivity.listening => (
@@ -588,10 +593,19 @@ class _VoicePanelContent extends StatelessWidget {
         'Procesando tu orden',
         null,
       ),
+      // El peligro ya se ve en grande arriba: aquí no se repite la frase.
+      VoiceActivity.speaking
+          when voice.speech.current?.kind == AnnouncementKind.hazard =>
+        (
+          'Ethan',
+          'Te está avisando de un peligro',
+          'Ethan está avisando de un peligro',
+          'Toca dos veces para interrumpir y hablar',
+        ),
       VoiceActivity.speaking => (
-        'Mark',
+        'Ethan',
         voice.lastSpoken ?? '',
-        'Mark está hablando',
+        'Ethan está hablando',
         'Toca dos veces para interrumpir y hablar',
       ),
     };
@@ -673,7 +687,7 @@ class _VoicePanelContent extends StatelessWidget {
   }
 }
 
-/// Botón pequeño de micrófono (escucha continua apagada y Mark en reposo).
+/// Botón pequeño de micrófono (escucha continua apagada y Ethan en reposo).
 /// Aparece con un pequeño rebote y no tapa casi nada de la pantalla.
 class _MiniMic extends StatelessWidget {
   const _MiniMic({required this.voice});
@@ -699,7 +713,7 @@ class _MiniMic extends StatelessWidget {
                 Transform.scale(scale: value, child: child),
             child: Semantics(
               button: true,
-              label: 'Hablar con Mark',
+              label: 'Hablar con Ethan',
               hint:
                   'Toca dos veces y di una orden. Para que te escuche '
                   'siempre, di: escucha siempre',

@@ -11,10 +11,14 @@ import '../services/location/location_settings_service.dart';
 import '../services/navigation/navigation_coordinator.dart';
 import '../services/navigation/navigation_math.dart';
 import '../services/navigation/place_search_service.dart';
+import '../services/navigation/navigation_session.dart';
+import '../services/navigation/route_format.dart';
 import '../services/navigation/voice_guidance.dart';
 import '../services/fusion/fusion_trace_collector.dart';
+import '../services/communication/automatic_announcements.dart';
+import '../services/communication/guidance_recovery.dart';
+import '../services/perception/perception_host.dart';
 import '../services/hazard/hazard_alerts.dart';
-import '../services/hazard/scene_narrator.dart';
 import '../services/voice/voice_assistant.dart';
 import '../services/voice/voice_commands.dart';
 import '../services/voice/where_am_i.dart';
@@ -22,6 +26,7 @@ import '../services/navigation/google_maps_services.dart';
 import '../theme/app_theme.dart';
 import '../widgets/location_status_panel.dart';
 import '../widgets/navi_components.dart';
+import '../widgets/route_banner.dart';
 import '../widgets/voice_screen.dart';
 import 'camera_preview_screen.dart';
 import 'navigation_map.dart';
@@ -41,9 +46,20 @@ class NavigationScreen extends StatefulWidget {
     this.voiceCommand,
     this.geocoder,
     this.cameraWhileNavigating = true,
+    this.session,
+    this.destinationSheet = false,
   });
 
   final NavigationCoordinator? coordinator;
+
+  /// Navegación compartida (la de la app, para la hoja de destino sobre
+  /// Explorar entorno). Sin ella, la pantalla crea la suya como siempre.
+  final NavigationSession? session;
+
+  /// Hoja de destino sobre Explorar entorno: solo buscar y elegir el destino.
+  /// Al empezar la ruta se cierra y la ruta sigue sobre la cámara de debajo;
+  /// esta pantalla nunca abre su propia cámara.
+  final bool destinationSheet;
   final PlaceSearchService? searchService;
   final LocationSettingsService? locationSettings;
   final LocationServiceActivator? locationActivator;
@@ -75,8 +91,10 @@ class NavigationScreen extends StatefulWidget {
 
 class _NavigationScreenState extends State<NavigationScreen>
     with WidgetsBindingObserver, VoiceScreen<NavigationScreen> {
+  /// La ruta, sus indicaciones y la repetición tras un aviso.
+  late final NavigationSession _session;
+  late final bool _ownsSession;
   late final NavigationCoordinator _coordinator;
-  late final bool _ownsCoordinator;
   late final VoiceGuidance _voice;
   final _nameController = TextEditingController();
   final _latitudeController = TextEditingController();
@@ -99,23 +117,17 @@ class _NavigationScreenState extends State<NavigationScreen>
   bool _showMap = false;
 
   /// Narración más espaciada para dejar sitio a las indicaciones de la ruta.
-  static const _walkingNarration = SceneNarratorConfig(
-    minimumInterval: Duration(seconds: 6),
-    repeatAfter: Duration(seconds: 30),
-  );
+  static const _walkingNarration = walkingNarration;
 
-  /// Un aviso de obstáculo interrumpe lo que Mark esté diciendo. Si cortó una
-  /// indicación reciente, se repite al terminar el aviso.
-  void _onObstacleAlert(HazardAlert alert, Future<void> spoken) {
-    final spokenAt = _voice.lastSpokenAt;
-    if (!_voice.enabled || spokenAt == null) return;
-    if (DateTime.now().difference(spokenAt) > const Duration(seconds: 8)) {
-      return;
-    }
-    spoken.then((_) {
-      if (mounted && _coordinator.isNavigating) _voice.repeat();
-    });
-  }
+  /// Un aviso de obstáculo interrumpe lo que Ethan esté diciendo. Si cortó una
+  /// indicación reciente, se repite al terminar el aviso ([GuidanceRecovery]).
+  void _onObstacleAlert(HazardAlert alert, Future<void> spoken) =>
+      _recovery.afterAlert(spoken);
+
+  /// Repetir la indicación cortada y dar el estado de la ruta a lo que la
+  /// cámara decide decir.
+  late final GuidanceRecovery _recovery;
+  VoidCallback? _detachNavigationContext;
 
   late final LocationSettingsService _settings;
   late final LocationServiceActivator _activator;
@@ -125,6 +137,7 @@ class _NavigationScreenState extends State<NavigationScreen>
   bool _returningFromSettings = false;
   bool? _lastSearchUsedContext;
   void Function()? _detachFusionTrace;
+  PerceptionLease? _perception;
 
   @override
   void initState() {
@@ -134,17 +147,35 @@ class _NavigationScreenState extends State<NavigationScreen>
         widget.locationSettings ?? const GeolocatorLocationSettingsService();
     _activator =
         widget.locationActivator ?? const GeolocatorLocationServiceActivator();
-    _ownsCoordinator = widget.coordinator == null;
-    _coordinator = widget.coordinator ?? NavigationCoordinator();
+    _ownsSession = widget.session == null;
+    _session =
+        widget.session ??
+        NavigationSession(
+          coordinator: widget.coordinator,
+          speaker: widget.speaker ?? VoiceScope.read(context)?.guidanceSpeaker,
+          startNote: widget.cameraWhileNavigating ? cameraRouteStartNote : null,
+        );
+    _coordinator = _session.coordinator;
     _detachFusionTrace = widget.fusionTrace?.attachNavigation(_coordinator);
-    _voice = VoiceGuidance(
-      coordinator: _coordinator,
-      speaker: widget.speaker ?? VoiceScope.read(context)?.guidanceSpeaker,
-      startNote: widget.cameraWhileNavigating
-          ? 'Lleva el teléfono a la altura del pecho, mirando al frente: te '
-                'avisaré de obstáculos en el camino.'
-          : null,
-    );
+    _voice = _session.guidance;
+    _recovery = _session.recovery;
+    // La sesión compartida ya da su estado a lo que dice la cámara.
+    if (_ownsSession) {
+      _detachNavigationContext = AnnouncementsScope.maybeOf(
+        context,
+      )?.attachNavigation(_recovery);
+    }
+    // La percepción que ya estaba activa (p. ej. al venir de Explorar
+    // entorno) sigue mientras se busca el destino, sin cámara visible y solo
+    // con avisos críticos; la cámara de la ruta activa reutiliza el mismo
+    // engine.
+    _perception = PerceptionScope.maybeOf(
+      context,
+    )?.keepAlive('navegación', speech: AutomaticSpeechMode.criticalOnly);
+    if (widget.destinationSheet) {
+      _wasNavigating = _coordinator.isNavigating;
+      _session.addListener(_closeWhenRouteStarts);
+    }
     _searchService = widget.searchService ?? createDefaultPlaceSearchService();
     _map =
         widget.mapBuilder?.call(_coordinator) ??
@@ -159,6 +190,19 @@ class _NavigationScreenState extends State<NavigationScreen>
         if (mounted) handleVoiceCommand(command);
       });
     }
+  }
+
+  bool _wasNavigating = false;
+
+  /// La hoja se cierra al empezar una ruta (por voz o con el botón): la ruta
+  /// se sigue sobre Explorar entorno.
+  void _closeWhenRouteStarts() {
+    final navigating = _coordinator.isNavigating;
+    final started = navigating && !_wasNavigating;
+    _wasNavigating = navigating;
+    if (!started || !mounted) return;
+    final route = ModalRoute.of(context);
+    if (route != null && route.isCurrent) Navigator.of(context).pop();
   }
 
   /// Solo si el permiso ya está concedido y el GPS encendido: no muestra
@@ -178,14 +222,18 @@ class _NavigationScreenState extends State<NavigationScreen>
 
   @override
   void dispose() {
+    if (widget.destinationSheet) {
+      _session.removeListener(_closeWhenRouteStarts);
+    }
+    _detachNavigationContext?.call();
+    _perception?.release();
     _detachFusionTrace?.call();
-    _voice.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _nameController.dispose();
     _latitudeController.dispose();
     _longitudeController.dispose();
     _searchController.dispose();
-    if (_ownsCoordinator) _coordinator.dispose();
+    if (_ownsSession) _session.dispose();
     super.dispose();
   }
 
@@ -201,10 +249,12 @@ class _NavigationScreenState extends State<NavigationScreen>
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _coordinator,
+    animation: _session,
     builder: (context, _) => Scaffold(
       appBar: AppBar(
-        title: const Text('Navegación'),
+        title: Text(
+          widget.destinationSheet ? 'Navegar a un destino' : 'Navegación',
+        ),
         actions: [
           if (!_coordinator.isNavigating)
             Padding(
@@ -227,7 +277,9 @@ class _NavigationScreenState extends State<NavigationScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_coordinator.isNavigating)
+                    // La hoja nunca muestra la navegación activa (ni su
+                    // cámara): esa vive en Explorar entorno.
+                    if (_coordinator.isNavigating && !widget.destinationSheet)
                       ..._activeNavigation(context)
                     else if (_coordinator.route == null)
                       ..._planning(context)
@@ -278,8 +330,11 @@ class _NavigationScreenState extends State<NavigationScreen>
     _destinationCard(context),
     const SizedBox(height: 12),
     _map,
-    const SizedBox(height: 12),
-    _startButton(),
+    // En la hoja con la ruta ya en curso solo se cambia de destino.
+    if (!_coordinator.isNavigating) ...[
+      const SizedBox(height: 12),
+      _startButton(),
+    ],
     const SizedBox(height: 8),
     ExpansionTile(
       minTileHeight: 52,
@@ -296,16 +351,9 @@ class _NavigationScreenState extends State<NavigationScreen>
     final observation = _coordinator.observation;
     final route = _coordinator.route;
     final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final instruction =
-        observation.nextManeuver ??
-        route?.steps.first.instruction ??
-        'Sin indicación disponible.';
-    final maneuverDistance = observation.nextManeuverDistanceMeters;
     final distance =
         observation.distanceRemainingMeters ?? route?.distanceMeters;
     final duration = observation.durationRemaining ?? route?.duration;
-    final direction = observation.relativeDirection;
     return [
       if (widget.cameraWhileNavigating) ...[
         SizedBox(
@@ -322,62 +370,7 @@ class _NavigationScreenState extends State<NavigationScreen>
         ),
         const SizedBox(height: 12),
       ],
-      Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: scheme.primary,
-          borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SectionOverline('Siguiente indicación', color: scheme.onPrimary),
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ExcludeSemantics(
-                  child: Icon(
-                    Icons.directions_walk_rounded,
-                    size: 32,
-                    color: scheme.onPrimary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Semantics(
-                    // Con la voz activa, ella anuncia la maniobra (por TalkBack
-                    // si está activo); aquí solo se deja para leer al tocar.
-                    liveRegion: !_voice.enabled,
-                    label: 'Próxima indicación: $instruction',
-                    excludeSemantics: true,
-                    child: Text(
-                      instruction,
-                      style: textTheme.headlineSmall?.copyWith(
-                        color: scheme.onPrimary,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              maneuverDistance == null
-                  ? 'Distancia al siguiente punto: no disponible'
-                  : 'En ${_formatDistance(maneuverDistance)}',
-              style: textTheme.titleLarge?.copyWith(color: scheme.onPrimary),
-            ),
-            if (direction != RelativeDirection.unknown) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Hacia el siguiente punto: ${_directionLabel(direction)}',
-                style: textTheme.bodyLarge?.copyWith(color: scheme.onPrimary),
-              ),
-            ],
-          ],
-        ),
-      ),
+      RouteBanner(coordinator: _coordinator, guidanceEnabled: _voice.enabled),
       const SizedBox(height: 12),
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -445,7 +438,7 @@ class _NavigationScreenState extends State<NavigationScreen>
           icon: _voice.enabled
               ? Icons.volume_up_rounded
               : Icons.volume_off_rounded,
-          onPressed: () => setState(() => _voice.setEnabled(!_voice.enabled)),
+          onPressed: () => _session.setGuidanceEnabled(!_voice.enabled),
         ),
       ),
     ],
@@ -485,6 +478,8 @@ class _NavigationScreenState extends State<NavigationScreen>
   Future<bool> handleVoiceCommand(VoiceCommand command) async {
     final voice = voiceAssistant;
     if (voice == null) return false;
+    // Detener, cuánto falta, repetir y silenciar/activar la voz de la ruta.
+    if (await _session.handleRouteCommand(command, voice.say)) return true;
     switch (command.intent) {
       case VoiceIntent.navigateTo:
         await _voiceSearch(voice, command.place!);
@@ -496,36 +491,8 @@ class _NavigationScreenState extends State<NavigationScreen>
         } else {
           await _voiceStart(voice);
         }
-      case VoiceIntent.stopNavigation:
-        if (_coordinator.isNavigating) {
-          // El estado cambia al instante; se confirma mientras se cierra el GPS.
-          final stopping = _coordinator.stopNavigation();
-          await voice.say('Navegación detenida.');
-          await stopping;
-        } else {
-          await voice.say('No hay una navegación activa.');
-        }
-      case VoiceIntent.remaining:
-        await voice.say(_remainingSpeech());
       case VoiceIntent.whereAmI:
         await _voiceWhereAmI(voice);
-      // La dice Mark y se espera a que termine: si no, la escucha continua o
-      // la narración de la cámara la pisaban y parecía que no respondía.
-      case VoiceIntent.repeat when _coordinator.isNavigating:
-        await voice.say(
-          _voice.currentInstruction() ??
-              'No tengo una indicación ahora. Di cuánto falta para saber la '
-                  'distancia al destino.',
-        );
-      case VoiceIntent.muteGuidance:
-        setState(() => _voice.setEnabled(false));
-        await voice.say(
-          'Indicaciones silenciadas. Di activar voz para volver a '
-          'escucharlas.',
-        );
-      case VoiceIntent.unmuteGuidance:
-        setState(() => _voice.setEnabled(true));
-        await voice.say('Indicaciones activadas.');
       // Órdenes de la cámara incrustada. Sin navegación activa no hay cámara
       // aquí: «qué hay frente a mí» abre Explorar entorno como siempre.
       case VoiceIntent.describe ||
@@ -699,23 +666,6 @@ class _NavigationScreenState extends State<NavigationScreen>
       'No pude obtener la ruta. Comprueba tu conexión a Internet e intenta '
           'de nuevo.',
   };
-
-  String _remainingSpeech() {
-    final route = _coordinator.route;
-    if (route == null) {
-      return 'Todavía no hay una ruta. Dime a dónde quieres ir.';
-    }
-    final observation = _coordinator.observation;
-    final distance =
-        observation.distanceRemainingMeters ?? route.distanceMeters;
-    final duration = observation.durationRemaining ?? route.duration;
-    final summary =
-        'Faltan ${spokenDistance(distance)}, unos ${spokenDuration(duration)}, '
-        'hasta ${route.destination.name}.';
-    return _coordinator.isNavigating
-        ? summary
-        : '$summary La navegación no ha empezado. Di iniciar navegación.';
-  }
 
   // ---------------------------------------------------------------------------
   // Ubicación
@@ -1464,26 +1414,12 @@ class _NavigationScreenState extends State<NavigationScreen>
     NavigationServiceState.error => 'Error',
   };
 
-  String _formatDistance(double meters) => meters >= 1000
-      ? '${(meters / 1000).toStringAsFixed(1)} km'
-      : '${meters.round()} m';
+  String _formatDistance(double meters) => routeDistanceLabel(meters);
 
-  String _durationLabel(Duration? duration) {
-    if (duration == null) return 'no disponible';
-    final minutes = duration.inMinutes;
-    final seconds = duration.inSeconds.remainder(60);
-    return minutes > 0 ? '$minutes min $seconds s' : '$seconds s';
-  }
+  String _durationLabel(Duration? duration) => routeDurationLabel(duration);
 
-  String _directionLabel(RelativeDirection direction) => switch (direction) {
-    RelativeDirection.unknown => 'no disponible',
-    RelativeDirection.straight => 'continúa recto',
-    RelativeDirection.slightLeft => 'ligeramente a la izquierda',
-    RelativeDirection.left => 'a la izquierda',
-    RelativeDirection.slightRight => 'ligeramente a la derecha',
-    RelativeDirection.right => 'a la derecha',
-    RelativeDirection.behind => 'hacia atrás',
-  };
+  String _directionLabel(RelativeDirection direction) =>
+      routeDirectionLabel(direction);
 }
 
 class _MetricTile extends StatelessWidget {

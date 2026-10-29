@@ -7,14 +7,14 @@ import '../app/theme_controller.dart';
 import '../services/location/location_service_activator.dart';
 import '../services/system/system_status_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/feature_action.dart';
+import '../services/voice/voice_assistant.dart';
 import '../widgets/motion.dart';
 import '../widgets/navi_components.dart';
+import '../widgets/start_card.dart';
 import '../widgets/voice_screen.dart';
 import '../widgets/walking_logo.dart';
-import 'camera_preview_screen.dart';
+import 'environment_screen.dart';
 import 'location_status_screen.dart';
-import 'navigation_screen.dart';
 import 'technical_info_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -40,17 +40,18 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   String get voiceScreenHelp =>
       'Estás en el inicio. Puedes decir: llévame a, y el nombre del lugar; '
-      'abrir cámara; qué hay frente a mí; o dónde estoy.';
+      'abrir cámara; qué hay frente a mí; o dónde estoy. Para cambiar los '
+      'colores, di: modo oscuro, o modo claro.';
 
-  /// Inicio no se anuncia al abrir la app: la presentación de Mark se dice
+  /// Inicio no se anuncia al abrir la app: la presentación de Ethan se dice
   /// solo la primera vez (ver [_welcomeOnce]); después, silencio.
   @override
   String? get voiceEnterMessage => null;
 
-  /// Preferencia guardada en el teléfono: ya se presentó Mark.
+  /// Preferencia guardada en el teléfono: ya se presentó Ethan.
   static const _welcomedKey = 'voice.welcomed';
 
-  /// La primera vez que se usa la app, Mark se presenta y explica cómo
+  /// La primera vez que se usa la app, Ethan se presenta y explica cómo
   /// hablarle. Las siguientes no dice nada (para eso está «ayuda»).
   Future<void> _welcomeOnce() async {
     final voice = voiceAssistant;
@@ -64,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (!mounted) return;
     await voice.say(
-      'Hola, soy Mark. ${voice.howToTalk} Por ejemplo: llévame a la '
+      'Hola, soy Ethan. ${voice.howToTalk} Por ejemplo: llévame a la '
       'biblioteca, o dónde estoy. Y si necesitas ayuda, solo dime: ayuda.',
     );
   }
@@ -217,25 +218,19 @@ class _HomeScreenState extends State<HomeScreen>
                         child: _systemStatus(context),
                       ),
                       const SizedBox(height: 20),
+                      // Una sola entrada: explorar y, si se va a un lugar,
+                      // la misma cámara con la hoja de destino encima.
                       Entrance(
                         delay: const Duration(milliseconds: 200),
-                        child: FeatureAction(
-                          label: 'Explorar entorno',
-                          description: 'Identifica lo que está frente a ti',
-                          icon: Icons.photo_camera_outlined,
-                          onPressed: () => _open(const CameraPreviewScreen()),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Entrance(
-                        delay: const Duration(milliseconds: 280),
-                        child: FeatureAction(
-                          label: 'Navegar a un destino',
-                          description:
-                              'Encuentra una ruta peatonal hacia tu destino',
-                          icon: Icons.near_me_outlined,
-                          style: FeatureActionStyle.emphasized,
-                          onPressed: () => _open(const NavigationScreen()),
+                        child: StartCard(
+                          onExplore: () => _open(const EnvironmentScreen()),
+                          onNavigate: () => _open(
+                            const EnvironmentScreen(openDestination: true),
+                          ),
+                          voiceHint: voiceAssistant?.handsFree ?? false
+                              ? 'O di: «${VoiceAssistant.name}, llévame a la '
+                                    'biblioteca».'
+                              : null,
                         ),
                       ),
                       const SizedBox(height: 24),

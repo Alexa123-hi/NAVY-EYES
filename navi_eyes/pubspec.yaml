@@ -38,6 +38,9 @@ dependencies:
   speech_to_text: ^7.5.0
   audioplayers: ^6.8.1
   shared_preferences: ^2.5.6
+  google_mlkit_text_recognition: 0.17.1
+  navi_wake_word:
+    path: packages/navi_wake_word
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.

@@ -1,13 +1,13 @@
 import 'package:flutter/services.dart';
 
-/// Silencia el pitido del reconocedor de Android mientras Mark escucha por su
+/// Silencia el pitido del reconocedor de Android mientras Ethan escucha por su
 /// cuenta (sin esto, en escucha continua sonaba un «clic» cada pocos
 /// segundos). Inyectable en tests.
 abstract interface class RecognizerBeepGuard {
-  /// [music] `false` mientras Mark habla: su voz va por ese canal.
+  /// [music] `false` mientras Ethan habla: su voz va por ese canal.
   Future<void> mute({required bool music});
 
-  /// Antes de cualquier sonido de Mark (su voz, la campanita).
+  /// Antes de cualquier sonido de Ethan (su voz, la campanita).
   Future<void> unmute();
 }
 

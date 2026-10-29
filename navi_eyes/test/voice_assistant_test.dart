@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navi_eyes/services/communication/announcement.dart';
 import 'package:navi_eyes/services/voice/listening_cue.dart';
 import 'package:navi_eyes/services/voice/recognizer_beep.dart';
 import 'package:navi_eyes/services/voice/speech_listener.dart';
@@ -9,6 +10,7 @@ import 'package:navi_eyes/services/voice/voice_assistant.dart';
 import 'package:navi_eyes/services/voice/voice_brain.dart';
 import 'package:navi_eyes/services/voice/voice_commands.dart';
 import 'package:navi_eyes/services/voice/voice_output.dart';
+import 'package:navi_eyes/services/voice/wake_detector.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,7 +23,7 @@ void main() {
         ('Llévame a la Biblioteca Central', 'la Biblioteca Central'),
         ('quiero ir al parque de los fundadores', 'parque de los fundadores'),
         ('¿Cómo llego a la Calle 15 #24-10?', 'la Calle 15 #24-10'),
-        ('Mark, guíame hasta Unicentro, por favor', 'Unicentro'),
+        ('Ethan, guíame hasta Unicentro, por favor', 'Unicentro'),
         ('busca el Hospital Departamental', 'el Hospital Departamental'),
         ('necesito ir a la droguería', 'la droguería'),
       ]) {
@@ -239,7 +241,7 @@ void main() {
       expect(go?.intent, VoiceIntent.navigateTo);
       expect(go?.place, 'biblioteca central');
       final chat = parseBrainResponse(
-        'gracias Mark',
+        'gracias Ethan',
         body('{"intent":"chat","reply":"Con gusto, aquí estoy."}'),
       );
       expect(chat?.reply, 'Con gusto, aquí estoy.');
@@ -274,10 +276,11 @@ void main() {
         brain.next = const VoiceCommand(
           VoiceIntent.chat,
           '',
-          reply: 'Hola, soy Mark. Aquí estoy para ayudarte.',
+          reply: 'Hola, soy Ethan. Aquí estoy para ayudarte.',
         );
-        await voice.handleHeard('hola mark como estas hoy');
-        expect(output.said.last, 'Hola, soy Mark. Aquí estoy para ayudarte.');
+        await voice.handleHeard('hola itan como estas hoy');
+        // Se escribe «Ethan» y la voz lo pronuncia «Itan».
+        expect(output.said.last, 'Hola, soy Itan. Aquí estoy para ayudarte.');
         expect(brain.contexts.single.screen, 'Inicio');
 
         // Una orden obvia y corta no espera a Gemini.
@@ -291,7 +294,7 @@ void main() {
           'por favor quiero que abras la cámara del teléfono',
         );
         expect(screen.received, hasLength(2));
-        // Si Mark pregunta conversando, escucha y la respuesta va a Gemini
+        // Si Ethan pregunta conversando, escucha y la respuesta va a Gemini
         // aunque sea un «sí» que las reglas entenderían solas.
         brain.next = const VoiceCommand(
           VoiceIntent.chat,
@@ -304,30 +307,30 @@ void main() {
         await voice.handleHeard('sí');
         expect(brain.contexts.last.screen, 'Inicio');
         expect(output.said.last, 'Ahí va.');
-        // Lo que dice Mark queda como contexto para la siguiente frase.
+        // Lo que dice Ethan queda como contexto para la siguiente frase.
         expect(
           brain.spoken,
-          contains('Hola, soy Mark. Aquí estoy para ayudarte.'),
+          contains('Hola, soy Ethan. Aquí estoy para ayudarte.'),
         );
       },
     );
   });
 
-  group('interrumpir a Mark', () {
+  group('interrumpir a Ethan', () {
     test('distingue su nombre del eco de su propia voz', () {
-      const greeting = 'Hola, soy Mark. Te ayudo a llegar a tu destino.';
-      // Eco: lo que oye es lo que Mark está diciendo.
-      expect(isCalledOverSpeech('hola soy mark', greeting), isFalse);
-      expect(isCalledOverSpeech('hola soy mark te ayudo', greeting), isFalse);
+      const greeting = 'Hola, soy Ethan. Te ayudo a llegar a tu destino.';
+      // Eco: lo que oye es lo que Ethan está diciendo.
+      expect(isCalledOverSpeech('hola soy itan', greeting), isFalse);
+      expect(isCalledOverSpeech('hola soy itan te ayudo', greeting), isFalse);
       // La persona lo llama.
-      expect(isCalledOverSpeech('hola soy mark mark', greeting), isTrue);
-      expect(isCalledOverSpeech('soy mark para por favor', greeting), isTrue);
-      expect(isCalledOverSpeech('mark', 'Gira a la izquierda.'), isTrue);
+      expect(isCalledOverSpeech('hola soy itan itan', greeting), isTrue);
+      expect(isCalledOverSpeech('soy itan para por favor', greeting), isTrue);
+      expect(isCalledOverSpeech('itan', 'Gira a la izquierda.'), isTrue);
       expect(isCalledOverSpeech('gira a la', 'Gira a la izquierda.'), isFalse);
-      expect(textAfterWakeWord('hola soy Mark, Mark para'), 'para');
+      expect(textAfterWakeWord('hola soy Ethan, Ethan para'), 'para');
     });
 
-    test('se calla al oír «Mark» y atiende la orden', () async {
+    test('se calla al oír «Ethan» y atiende la orden', () async {
       final output = _SlowOutput();
       final listener = _Listener();
       final voice = VoiceAssistant(
@@ -345,28 +348,28 @@ void main() {
       await _settle();
 
       unawaited(
-        voice.say('Hola, soy Mark. Te cuento todo lo que puedo hacer.'),
+        voice.say('Hola, soy Ethan. Te cuento todo lo que puedo hacer.'),
       );
       await _settle();
       expect(voice.activity, VoiceActivity.speaking);
       expect(listener.listening, isTrue, reason: 'escucha mientras habla');
 
       // El eco de su voz no lo interrumpe.
-      listener.partial('hola soy mark te cuento');
+      listener.partial('hola soy itan te cuento');
       expect(voice.activity, VoiceActivity.speaking);
       expect(output.stops, 0);
 
       // La persona lo llama: se calla al instante.
-      listener.partial('hola soy mark te cuento mark abre la');
+      listener.partial('hola soy itan te cuento itan abre la');
       expect(output.stops, greaterThan(0));
       expect(voice.activity, VoiceActivity.listening);
-      listener.hear('hola soy mark te cuento mark abre la cámara');
+      listener.hear('hola soy itan te cuento itan abre la cámara');
       await _settle();
       await _settle();
       expect(screen.received.single.intent, VoiceIntent.openCamera);
     });
 
-    test('«Mark, para» solo lo calla', () async {
+    test('«Ethan, para» solo lo calla', () async {
       final output = _SlowOutput();
       final listener = _Listener();
       final voice = VoiceAssistant(
@@ -384,11 +387,238 @@ void main() {
 
       unawaited(voice.say('Gira a la izquierda en la calle 15.'));
       await _settle();
-      listener.hear('mark para');
+      listener.hear('itan para');
       await _settle();
       await _settle();
       expect(output.said, ['Gira a la izquierda en la calle 15.']);
       expect(voice.activity, isNot(VoiceActivity.speaking));
+    });
+
+    test('«cállate» sin el nombre: solo si no es el eco de su voz', () {
+      expect(isHushOverSpeech('callate', 'Hay una silla al frente.'), isTrue);
+      expect(isHushOverSpeech('silencio por favor', 'Hay una mesa.'), isTrue);
+      expect(isHushOverSpeech('hay una silla', 'Hay una silla.'), isFalse);
+      expect(
+        isHushOverSpeech('aquí hay silencio', 'Aquí hay silencio.'),
+        isFalse,
+      );
+      // «para» aparece en lo que dice Ethan: sin el nombre no cuenta.
+      expect(isHushOverSpeech('para', 'Gira a la derecha.'), isFalse);
+    });
+
+    test('«cállate» mientras habla lo calla y pausa la narración', () async {
+      final output = _SlowOutput();
+      final listener = _Listener();
+      final voice = VoiceAssistant(
+        cloud: output,
+        system: output,
+        screenReader: _Output(),
+        listener: listener,
+        cue: _Cue(),
+        beepGuard: _Beep(),
+        screenReaderActive: () => false,
+      );
+      addTearDown(voice.dispose);
+      voice.register(_Screen('Explorar entorno'));
+      await _settle();
+
+      unawaited(voice.say('Hay una silla al frente, a dos pasos.'));
+      await _settle();
+      listener.partial('hay una silla al frente cállate');
+      await _settle();
+      await _settle();
+      expect(output.stops, greaterThan(0));
+      expect(voice.activity, isNot(VoiceActivity.speaking));
+      expect(voice.speech.narrationQuiet, isTrue);
+
+      // La narración de la cámara ya no suena; un peligro sí.
+      unawaited(
+        voice.say('Hay una mesa.', priority: AnnouncementPriority.information),
+      );
+      unawaited(
+        voice.say('Cuidado, escalón.', priority: AnnouncementPriority.critical),
+      );
+      await _settle();
+      expect(output.said, [
+        'Hay una silla al frente, a dos pasos.',
+        'Cuidado, escalón.',
+      ]);
+    });
+
+    test('el micrófono sigue abierto de una frase a la siguiente', () async {
+      final output = _SlowOutput();
+      final listener = _Listener();
+      final voice = VoiceAssistant(
+        cloud: output,
+        system: output,
+        screenReader: _Output(),
+        listener: listener,
+        cue: _Cue(),
+        beepGuard: _Beep(),
+        screenReaderActive: () => false,
+      );
+      addTearDown(voice.dispose);
+      final screen = _Screen('Explorar entorno', handles: {VoiceIntent.hush});
+      voice.register(screen);
+      await _settle();
+
+      unawaited(voice.say('Cámara abierta.'));
+      await _settle();
+      expect(listener.listening, isTrue);
+      final starts = listener.starts;
+      unawaited(voice.say('Al frente, un computador portátil.'));
+      await _settle();
+      expect(listener.starts, starts, reason: 'no se reinicia en cada frase');
+      expect(listener.listening, isTrue);
+
+      // El eco de las dos frases no lo interrumpe; el nombre después, sí.
+      listener.partial('cámara abierta al frente un computador');
+      expect(voice.activity, VoiceActivity.speaking);
+      listener.partial('cámara abierta al frente un computador itan para');
+      expect(voice.activity, VoiceActivity.listening);
+    });
+  });
+
+  group('detector de «Ethan» en el teléfono', () {
+    late _SlowOutput output;
+    late _Listener listener;
+    late _Wake wake;
+    late _Cue cue;
+    late VoiceAssistant voice;
+    late _Screen screen;
+
+    Future<void> resume() =>
+        Future<void>.delayed(const Duration(milliseconds: 450));
+
+    setUp(() async {
+      output = _SlowOutput();
+      listener = _Listener();
+      wake = _Wake();
+      cue = _Cue();
+      voice = VoiceAssistant(
+        cloud: output,
+        system: output,
+        screenReader: _Output(),
+        listener: listener,
+        wakeDetector: wake,
+        cue: cue,
+        beepGuard: _Beep(),
+        screenReaderActive: () => false,
+      );
+      screen = _Screen(
+        'Explorar entorno',
+        handles: {VoiceIntent.openCamera, VoiceIntent.describe},
+      );
+      voice.register(screen);
+      await resume();
+    });
+
+    tearDown(() => voice.dispose());
+
+    test('esperando el nombre escucha el detector, no Google', () {
+      expect(wake.running, isTrue);
+      expect(listener.starts, 0);
+    });
+
+    test('«Itan» solo: campanita y Google escucha la pregunta', () async {
+      wake.hear('y tan');
+      await _settle();
+      expect(cue.plays, 1, reason: 'avisa al oír el nombre');
+      wake.hear('y tan', isFinal: true, words: 'y 0.4 0.5, tan 0.5 0.8');
+      // El libre lo escribió mal, pero no hay nada después del nombre.
+      wake.hearFree('edad', 'edad 0.4 0.8');
+      await _settle();
+      await _settle();
+      expect(wake.running, isFalse, reason: 'suelta el micrófono');
+      expect(listener.listening, isTrue);
+      expect(voice.activity, VoiceActivity.listening);
+      listener.hear('qué hay delante');
+      await _settle();
+      await _settle();
+      expect(screen.received.single.intent, VoiceIntent.describe);
+    });
+
+    test('«Itan, abre la cámara» de corrido se atiende sin esperar', () async {
+      wake.hear('y tan');
+      wake.hear(
+        'y tan [unk] [unk]',
+        isFinal: true,
+        words: 'y 0.4 0.5, tan 0.5 0.8, [unk] 0.9 1.2, [unk] 1.2 1.6',
+      );
+      wake.hearFree(
+        'y tal abre la cámara',
+        'y 0.4 0.5, tal 0.5 0.8, abre 0.9 1.2, la 1.2 1.3, cámara 1.3 1.6',
+      );
+      await _settle();
+      await _settle();
+      expect(screen.received.single.intent, VoiceIntent.openCamera);
+      expect(listener.starts, 0, reason: 'no hizo falta Google');
+    });
+
+    test('«ita» también es el nombre', () async {
+      wake.hear('ita', isFinal: true, words: 'ita 0.2 0.5');
+      wake.hearFree('ita', 'ita 0.2 0.5');
+      await _settle();
+      await _settle();
+      expect(listener.listening, isTrue);
+    });
+
+    test('lo interrumpen mientras habla, sin confundir su eco', () async {
+      unawaited(voice.say('Hola, soy Ethan. Te cuento lo que hay.'));
+      await _settle();
+      expect(voice.activity, VoiceActivity.speaking);
+      expect(wake.running, isTrue, reason: 'escucha mientras habla');
+
+      // Su propia voz («soy Itan») llega como el nombre: es eco.
+      wake.hear('[unk] y tan [unk]');
+      expect(voice.activity, VoiceActivity.speaking);
+      expect(output.stops, 0);
+      wake.hear('[unk] y tan [unk]', isFinal: true);
+
+      wake.hear('y tan para');
+      expect(output.stops, greaterThan(0), reason: 'se calla al instante');
+      expect(voice.activity, isNot(VoiceActivity.speaking));
+      wake.hear(
+        'y tan para',
+        isFinal: true,
+        words: 'y 3.0 3.1, tan 3.1 3.4, para 3.5 3.8',
+      );
+      await _settle();
+      await _settle();
+      expect(output.said, ['Hola, soy Itan. Te cuento lo que hay.']);
+      expect(listener.starts, 0, reason: '«para» ya está atendido');
+    });
+
+    test('«cállate» sin el nombre mientras habla', () async {
+      unawaited(voice.say('Hay una silla al frente.'));
+      await _settle();
+      wake.hear('cállate');
+      await _settle();
+      await _settle();
+      expect(output.stops, greaterThan(0));
+      expect(voice.speech.narrationQuiet, isTrue);
+    });
+
+    test('si el detector no arranca, escucha Google como antes', () async {
+      voice.dispose();
+      wake = _Wake()..ok = false;
+      listener = _Listener();
+      voice = VoiceAssistant(
+        cloud: output,
+        system: output,
+        screenReader: _Output(),
+        listener: listener,
+        wakeDetector: wake,
+        cue: cue,
+        beepGuard: _Beep(),
+        screenReaderActive: () => false,
+      );
+      voice.register(_Screen('Inicio'));
+      await resume();
+      await resume();
+      expect(wake.starts, 1);
+      expect(listener.listening, isTrue);
+      expect(voice.listeningInBackground, isTrue);
     });
   });
 
@@ -445,7 +675,7 @@ void main() {
     });
 
     test('atiende las órdenes y sigue escuchando', () async {
-      listener.hear('Mark, abrir la cámara');
+      listener.hear('Ethan, abrir la cámara');
       await resume();
       expect(screen.received.single.intent, VoiceIntent.openCamera);
       expect(listener.starts, 2);
@@ -463,7 +693,7 @@ void main() {
     test(
       '«deja de escuchar» lo apaga y «escucha siempre» lo enciende',
       () async {
-        listener.hear('Mark, deja de escuchar');
+        listener.hear('Ethan, deja de escuchar');
         await resume();
         expect(voice.handsFree, isFalse);
         expect(output.said.last, startsWith('Listo, dejo de escuchar.'));
@@ -480,24 +710,24 @@ void main() {
       },
     );
 
-    test('solo reacciona cuando lo llaman «Mark»', () async {
+    test('solo reacciona cuando lo llaman «Ethan»', () async {
       listener.hear('abrir la cámara');
       await resume();
       expect(screen.received, isEmpty);
-      listener.hear('Mark, abrir la cámara');
+      listener.hear('Ethan, abrir la cámara');
       await resume();
-      listener.hear('abrir la cámara, Mark');
+      listener.hear('abrir la cámara, Ethan');
       await resume();
-      listener.hear('oye Marc abrir la cámara');
+      listener.hear('oye Eitan abrir la cámara');
       await resume();
       expect(screen.received, hasLength(3));
     });
 
-    test('«Mark» solo: suena el aviso y espera la orden callado', () async {
-      listener.partial('Mark');
+    test('«Ethan» solo: suena el aviso y espera la orden callado', () async {
+      listener.partial('Ethan');
       await _settle();
       expect(cue.plays, 1, reason: 'suena apenas oye su nombre');
-      listener.hear('Mark');
+      listener.hear('Ethan');
       await resume();
       expect(output.said, isEmpty);
       expect(cue.plays, 1, reason: 'no repite el aviso enseguida');
@@ -508,16 +738,44 @@ void main() {
       expect(screen.received.single.intent, VoiceIntent.openCamera);
     });
 
-    test('tras hablar con Mark se sigue sin decir su nombre', () async {
-      listener.hear('Mark, abrir la cámara');
+    test(
+      'oyó «Itan» y el texto final lo cambia: la orden no se pierde',
+      () async {
+        listener.partial('Itan');
+        await _settle();
+        expect(cue.plays, 1);
+        // El reconocedor corrige el nombre en el resultado final.
+        listener.hear('y tal abrir la cámara');
+        await resume();
+        expect(screen.received, hasLength(1));
+        expect(screen.received.single.raw, 'y tal abrir la cámara');
+
+        // Solo el nombre, mal escrito al final: espera la orden.
+        listener.partial('Itan');
+        await _settle();
+        listener.hear('y tal');
+        await resume();
+        expect(voice.activity, VoiceActivity.listening);
+        expect(voice.listeningInBackground, isFalse);
+      },
+    );
+
+    test('sin haber oído el nombre, lo de alrededor se ignora', () async {
+      listener.hear('y tal abrir la cámara');
+      await resume();
+      expect(screen.received, isEmpty);
+    });
+
+    test('tras hablar con Ethan se sigue sin decir su nombre', () async {
+      listener.hear('Ethan, abrir la cámara');
       await resume();
       expect(screen.received, hasLength(1));
       expect(voice.inConversation, isTrue);
-      // Sin «Mark»: sigue la conversación.
+      // Sin «Ethan»: sigue la conversación.
       listener.hear('y ahora abre la cámara');
       await resume();
       expect(screen.received, hasLength(2));
-      // Algo que no es para Mark, en plena conversación: se ignora callado.
+      // Algo que no es para Ethan, en plena conversación: se ignora callado.
       listener.hear('y entonces la vecina le dijo que no');
       await resume();
       expect(output.said, isEmpty);
@@ -542,19 +800,19 @@ void main() {
         // Escuchando por su cuenta: todo silenciado, también la música.
         expect(beep.log, ['mute(music)']);
         await voice.say('Gira a la izquierda.');
-        // Para hablar se quita el silencio; mientras habla escucha «Mark» sin
+        // Para hablar se quita el silencio; mientras habla escucha «Ethan» sin
         // silenciar su propia voz.
         expect(beep.log.sublist(1, 3), ['unmute', 'mute(sin música)']);
       },
     );
 
-    test('sin «Mark» no suena el aviso', () async {
+    test('sin «Ethan» no suena el aviso', () async {
       listener.hear('y entonces le dije que no');
       await resume();
       expect(cue.plays, 0);
     });
 
-    test('si Mark pregunta, espera la respuesta aunque tarde', () async {
+    test('si Ethan pregunta, espera la respuesta aunque tarde', () async {
       VoiceCommand? reply;
       await voice.ask('¿Quieres ir? Di sí o no.', (r) async {
         reply = r;
@@ -562,7 +820,7 @@ void main() {
       });
       expect(voice.activity, VoiceActivity.listening);
       // Silencio mientras la persona piensa: el reconocedor se cierra, pero
-      // Mark vuelve a escuchar sin otro aviso ni regaño.
+      // Ethan vuelve a escuchar sin otro aviso ni regaño.
       final plays = cue.plays;
       listener.hear('');
       await resume();
@@ -571,7 +829,7 @@ void main() {
       expect(voice.awaitingAnswer, isTrue);
       expect(cue.plays, plays);
       expect(output.said, ['¿Quieres ir? Di sí o no.']);
-      // Responde sin decir «Mark».
+      // Responde sin decir «Ethan».
       listener.hear('sí');
       await resume();
       expect(reply?.intent, VoiceIntent.yes);
@@ -606,6 +864,60 @@ void main() {
 }
 
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
+
+/// Detector de «Ethan» en el teléfono, controlado por el test.
+class _Wake implements WakeDetector {
+  bool ok = true;
+  bool running = false;
+  int starts = 0;
+  WakeListener? _onHearing;
+
+  /// El reconocedor del nombre. [words]: «palabra inicio fin» separadas
+  /// por comas.
+  void hear(String text, {bool isFinal = false, String words = ''}) =>
+      _onHearing?.call((
+        text: text,
+        isFinal: isFinal,
+        free: false,
+        words: _timings(words),
+      ));
+
+  /// El reconocedor libre (frase terminada).
+  void hearFree(String text, String words) => _onHearing?.call((
+    text: text,
+    isFinal: true,
+    free: true,
+    words: _timings(words),
+  ));
+
+  static List<WakeWordTiming> _timings(String words) => [
+    for (final word in words.split(','))
+      if (word.trim().isNotEmpty)
+        (
+          word: word.trim().split(' ')[0],
+          start: double.parse(word.trim().split(' ')[1]),
+          end: double.parse(word.trim().split(' ')[2]),
+        ),
+  ];
+
+  @override
+  Future<bool> prepare() async => ok;
+
+  @override
+  Future<bool> start(WakeListener onHearing) async {
+    starts++;
+    if (!ok) return false;
+    _onHearing = onHearing;
+    running = true;
+    return true;
+  }
+
+  @override
+  Future<void> stop() async {
+    running = false;
+    _onHearing = null;
+  }
+}
 
 class _Output implements VoiceOutput {
   final said = <String>[];
@@ -670,6 +982,7 @@ class _Listener implements SpeechListener {
     required void Function(String words) onWords,
     required VoiceLevelListener onLevel,
     required void Function() onEnd,
+    bool continuous = false,
   }) async {
     if (!available) return false;
     starts++;
