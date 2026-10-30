@@ -107,6 +107,13 @@ def build_rows(exports, groups):
                         "segment_id": segment["segment_id"],
                         "segment_record_count": len(inside),
                         "segment_origin": segment.get("segment_origin"),
+                        # Marcadores de quien grabó dentro del segmento: metadata,
+                        # nunca entrada ni target.
+                        "segment_events": [
+                            {"at_relative_us": e["at_relative_us"], "label": e["label"]}
+                            for e in export.events
+                            if segment["start_relative_us"] <= e["at_relative_us"] < segment["end_relative_us_exclusive"]
+                        ],
                         "scenario_id": export.session.get("scenario_id"),
                         "leakage_group_id": groups[export.pseudonym],
                         "target_method": decision.method,

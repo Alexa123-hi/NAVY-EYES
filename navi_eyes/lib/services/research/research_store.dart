@@ -8,9 +8,19 @@ import '../fusion/fusion_schema.dart';
 import '../hazard/hazard_trace.dart';
 import 'research_adjudication.dart';
 import 'research_annotation.dart';
+import 'research_events.dart';
 import 'research_evidence.dart';
 import 'research_note.dart';
 import 'research_time.dart';
+
+/// Identidad del APK, fijada al compilar con
+/// `--dart-define=NAVI_BUILD_ID=<commit>`. Queda en cada captura para saber con
+/// qué build se grabó (las huellas de procedencia no distinguen builds que no
+/// tocan modelos ni extractor).
+const researchBuildId = String.fromEnvironment(
+  'NAVI_BUILD_ID',
+  defaultValue: 'dev',
+);
 
 class ResearchSession {
   ResearchSession({
@@ -332,10 +342,31 @@ class ResearchStore {
   Future<void> writeCaptureConditions(
     String id, {
     required bool fieldRecorderActive,
+    String buildId = researchBuildId,
   }) => _newJson(_conditionsPath(id), {
     'session_id': id,
     'traffic_light_field_recorder_active_at_start': fieldRecorderActive,
+    'app_build_id': buildId,
   });
+
+  String eventsPath(String id) => '${sessionDirectory(id).path}/events.jsonl';
+
+  /// Los marcadores de la captura, en orden. Vacío si no se marcó ninguno.
+  Future<List<ResearchEvent>> events(String id) async {
+    final file = File(eventsPath(id));
+    if (!await file.exists()) return const [];
+    return [
+      for (final line in await file.readAsLines())
+        if (line.isNotEmpty)
+          ResearchEvent.fromJson(
+            Map<String, dynamic>.from(jsonDecode(line) as Map),
+          ),
+    ];
+  }
+
+  /// La sesión tiene `closure.json`: su captura terminó.
+  Future<bool> isSealed(String id) =>
+      File('${sessionDirectory(id).path}/closure.json').exists();
 
   /// Lo que registró [writeCaptureConditions]; null en capturas anteriores.
   Future<Map<String, dynamic>?> captureConditions(String id) async {

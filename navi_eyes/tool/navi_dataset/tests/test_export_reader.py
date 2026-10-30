@@ -201,5 +201,24 @@ class ExportReaderTest(unittest.TestCase):
         with self.assertRaisesRegex(DatasetError, "segment_origin"):
             load_export(out)
 
+    def test_events_are_validated(self):
+        ok = {"at_relative_us": 1_000_000, "label": "puerta", "source": "button"}
+        self.assertEqual(load_export(synth.write_export(self.root / "ok", events=(ok,))).events, [ok])
+        for name, bad in (
+            ("label", dict(ok, label="ambulancia")),
+            ("source", dict(ok, source="voz")),
+            ("extra", dict(ok, lat=4.1)),
+            ("time", dict(ok, at_relative_us=99_000_000)),
+        ):
+            with self.subTest(name), self.assertRaisesRegex(DatasetError, "marcador"):
+                load_export(synth.write_export(self.root / name, events=(bad,)))
+
+    def test_exports_without_events_file_are_still_read(self):
+        out = synth.write_export(self.root)
+        (out / "events.jsonl").unlink()
+        synth.reseal(out)
+        self.assertEqual(load_export(out).events, [])
+
+
 if __name__ == "__main__":
     unittest.main()

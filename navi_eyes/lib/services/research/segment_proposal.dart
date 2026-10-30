@@ -29,6 +29,7 @@ enum CutReason {
   environment('entorno (SegFormer)'),
   navigation('navegación'),
   proximity('proximidad (Depth)'),
+  marker('marcador'),
   longSplit('tramo largo dividido');
 
   const CutReason(this.label);
@@ -115,22 +116,27 @@ Set<CutReason> changesBetween(FusionRecord previous, FusionRecord current) {
 
 /// Cortes propuestos para `[window.startedUs, window.exclusiveEndUs)`.
 ///
-/// Se eligen primero los cambios con más motivos (en empate, el más
-/// temprano), siempre a ≥ 8 s de otro corte y de los extremos. Después, cada
-/// tramo de más de 25 s se parte en partes iguales.
+/// Se eligen primero los marcadores de la persona ([markerUs]) y luego los
+/// cambios con más motivos (en empate, el más temprano), siempre a ≥ 8 s de
+/// otro corte y de los extremos. Después, cada tramo de más de 25 s se parte
+/// en partes iguales.
 List<ProposedCut> proposeCuts(
   List<FusionRecord> records,
-  SessionWindow window,
-) {
+  SessionWindow window, {
+  List<int> markerUs = const [],
+}) {
   final start = window.startedUs, end = window.exclusiveEndUs;
+  int score(ProposedCut c) =>
+      c.reasons.contains(CutReason.marker) ? 1000 : c.reasons.length;
   final candidates =
       <ProposedCut>[
+        for (final at in markerUs) ProposedCut(at, const {CutReason.marker}),
         for (var i = 1; i < records.length; i++)
           if (changesBetween(records[i - 1], records[i]) case final r
               when r.isNotEmpty)
             ProposedCut(records[i].decisionUs, r),
       ]..sort((a, b) {
-        final byScore = b.reasons.length.compareTo(a.reasons.length);
+        final byScore = score(b).compareTo(score(a));
         return byScore != 0 ? byScore : a.atUs.compareTo(b.atUs);
       });
   final accepted = <ProposedCut>[];

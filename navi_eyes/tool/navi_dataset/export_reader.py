@@ -37,7 +37,11 @@ REQUIRED_FILES = {
     "annotations.jsonl",
     "adjudications.jsonl",
 }
-OPTIONAL_FILES = {"audit/notes.jsonl"}
+OPTIONAL_FILES = {"audit/notes.jsonl", "events.jsonl"}
+# Marcadores de la captura: solo tiempo relativo, etiqueta y origen.
+EVENT_LABELS = {"puerta", "escalera", "obstaculo", "vehiculo", "persona", "giro", "borde_anden", "marca"}
+EVENT_SOURCES = {"button", "volume_key"}
+EVENT_KEYS = {"at_relative_us", "label", "source"}
 # null = segmento anterior a la Fase 2 (sin registro de origen).
 SEGMENT_ORIGINS = (None, "proposed_accepted", "proposed_edited", "manual")
 
@@ -54,6 +58,7 @@ class Export:
     annotations: list
     adjudications: list
     has_notes: bool = False
+    events: list = field(default_factory=list)
     records_by_id: dict = field(default_factory=dict)
 
     @property
@@ -275,6 +280,23 @@ def load_export(path, expected_feature_manifest_hash=None) -> Export:
     if counts.get("adjudications") != len(adjudications):
         _fail(path, "conteo de adjudicaciones inconsistente.")
 
+    events = read_jsonl(path / "events.jsonl") if "events.jsonl" in declared else []
+    last_event = -1
+    for e in events:
+        at = e.get("at_relative_us")
+        if (
+            set(e) != EVENT_KEYS
+            or e["label"] not in EVENT_LABELS
+            or e["source"] not in EVENT_SOURCES
+            or not isinstance(at, int)
+            or at < last_event
+            or at > duration + 1
+        ):
+            _fail(path, f"marcador inválido o fuera de orden: {e}.")
+        last_event = at
+    if "events" in counts and counts["events"] != len(events):
+        _fail(path, "conteo de marcadores inconsistente.")
+
     return Export(
         path=path,
         manifest=manifest,
@@ -286,6 +308,7 @@ def load_export(path, expected_feature_manifest_hash=None) -> Export:
         annotations=annotations,
         adjudications=adjudications,
         has_notes="audit/notes.jsonl" in declared,
+        events=events,
         records_by_id=by_id,
     )
 

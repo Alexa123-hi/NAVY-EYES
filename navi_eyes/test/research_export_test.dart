@@ -7,6 +7,7 @@ import 'package:navi_eyes/services/fusion/fusion_record.dart';
 import 'package:navi_eyes/services/fusion/fusion_schema.dart';
 import 'package:navi_eyes/services/research/research_adjudication.dart';
 import 'package:navi_eyes/services/research/research_annotation.dart';
+import 'package:navi_eyes/services/research/research_events.dart';
 import 'package:navi_eyes/services/research/research_export.dart';
 import 'package:navi_eyes/services/research/research_note.dart';
 import 'package:navi_eyes/services/research/research_store.dart';
@@ -134,6 +135,10 @@ Future<void> writeGoldenSession(ResearchStore store) async {
   );
   await store.saveNote(
     p1.note('note_1', 2300000, 'Persona aparece al frente y se aproxima.'),
+  );
+  // TEST DATA: un marcador de quien graba, dentro del segmento «mean».
+  await File(store.eventsPath('session')).writeAsString(
+    '${jsonEncode(ResearchEvent(atRelativeUs: 1500000, label: ResearchEventLabel.door, source: ResearchEventSource.button).toJson())}\n',
   );
 }
 
@@ -337,6 +342,7 @@ void main() {
       'records': 4,
       'segments': 3,
       'annotations': 6,
+      'events': 1,
       'adjudications': 1,
       'notes_available': 1,
       'notes_exported': 0,
@@ -348,6 +354,7 @@ void main() {
       'segments.jsonl',
       'annotations.jsonl',
       'adjudications.jsonl',
+      'events.jsonl',
     });
   });
 

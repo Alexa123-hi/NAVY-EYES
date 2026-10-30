@@ -83,7 +83,8 @@ def adj(adjudication_id, segment, adjudicator, reviewed, targets, status="RESOLV
 
 def write_export(root, pseudo="S0000000000000001", records=4, segments=(("G1", 0, 4_500_000),),
                  annotations=(), adjudications=(), scenario="test_fixture", label="test_group",
-                 manifest_overrides=None, notes=None, person=0.7):
+                 manifest_overrides=None, notes=None, person=0.7, events=(), build_id="test-build",
+                 field_recorder=False):
     """Escribe una exportación sintética válida y devuelve su carpeta."""
     out = Path(root) / pseudo
     out.mkdir(parents=True)
@@ -125,12 +126,14 @@ def write_export(root, pseudo="S0000000000000001", records=4, segments=(("G1", 0
         "closure.json": [{
             "session_duration_us": duration, "written": records, "dropped": 0, "failed": 0,
             "stop_reason": "operator_stop", "healthy": True, "source_capture_sha256": "c" * 64,
-            "traffic_light_field_recorder_active_at_start": False,
+            "traffic_light_field_recorder_active_at_start": field_recorder,
+            "app_build_id": build_id,
         }],
         "capture.jsonl": rows,
         "segments.jsonl": segs,
         "annotations.jsonl": list(annotations),
         "adjudications.jsonl": list(adjudications),
+        "events.jsonl": list(events),
     }
     if notes is not None:
         files["audit/notes.jsonl"] = notes
@@ -155,7 +158,7 @@ def write_export(root, pseudo="S0000000000000001", records=4, segments=(("G1", 0
         "source_capture_sha256": "c" * 64,
         "session_duration_us": duration,
         "counts": {
-            "records": records, "segments": len(segs), "annotations": len(annotations),
+            "records": records, "segments": len(segs), "annotations": len(annotations), "events": len(events),
             "adjudications": len(adjudications), "notes_available": len(notes or []),
             "notes_exported": len(notes or []),
         },

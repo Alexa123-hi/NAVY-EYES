@@ -108,6 +108,41 @@ Las 308 entradas, los 6 targets, el consenso y la adjudicación no cambian.
   false` (archivo aparte: el contrato de `closure.json` no cambia); la
   exportación lo lleva en su `closure.json` y el builder rechaza una con true.
 
+## Automatización de la captura (Fase 2B, 30 de octubre de 2026)
+
+Solo interfaz y metadata: las 308 entradas y los 6 targets no cambian.
+
+- **Escenarios predefinidos.** Ocho botones y «Prueba de frecuencia» llenan
+  `scenario_id` con numeración consecutiva (`corredor_01`, `corredor_02`…) y el
+  grupo de escenarios (tabla en `lib/services/research/research_scenarios.dart`).
+  Los dos campos se pueden editar a mano.
+- **Temporizador.** En la cámara de investigación, «Iniciar con temporizador»:
+  duración configurable (90 s por defecto, 10–600 s), cuenta regresiva de 3 s,
+  vibración y pitido al iniciar y al terminar, detención y sellado
+  automáticos (`stop_reason = timer_complete`). Si la captura termina por otra
+  causa, el temporizador se retira. Los botones manuales siguen disponibles.
+- **Marcadores.** Durante la captura, siete botones grandes (puerta, escalera,
+  obstáculo, vehículo, persona, giro, borde de andén) y la tecla de bajar
+  volumen (marca genérica; fuera de la captura el volumen funciona normal).
+  Van a `events.jsonl` (`navi_research_events_v1`): tiempo relativo, etiqueta y
+  origen, sin audio, imagen ni coordenadas. Una cola aparte escribe a disco:
+  marcar no retrasa el muestreo de 1 Hz y un fallo no detiene la captura. Son
+  metadata: no entran en `input` ni en `target`. Se exportan y llegan a
+  `meta.segment_events`.
+- **Cortes.** La propuesta de segmentos usa los marcadores como candidatos con
+  prioridad sobre los cambios automáticos, respetando 8–25 s.
+- **En la anotación.** Cada segmento muestra sus marcadores («00:14.2 puerta»).
+  Son visibles sin abrir la evidencia y **no** cuentan como
+  `evidence_consulted`: los puso quien grabó y describen el recorrido, sin
+  sugerir valores.
+- **Exportar en lote.** «Exportar todas las sesiones selladas» exporta las que
+  no tienen exportación. Nunca sobrescribe: si se anotó después de exportar, lo
+  avisa (exportar siempre **después** de anotar).
+- **Identidad del build.** `capture_conditions.json` guarda `app_build_id`,
+  fijado al compilar con `--dart-define=NAVI_BUILD_ID=<commit>` (`dev` si no).
+  Hace falta porque las huellas de procedencia no cambian entre builds que no
+  tocan modelos ni extractor.
+
 ## Uso del Modo Investigación
 
 Acceso: Inicio → Modo técnico → Modo Investigación. No cambia los flujos

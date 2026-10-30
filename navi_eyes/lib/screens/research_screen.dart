@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/navigation/navigation_coordinator.dart';
 import '../services/research/research_controller.dart';
+import '../services/research/research_events.dart';
 import '../services/research/research_export.dart';
 import '../services/research/research_note.dart';
+import '../services/research/research_scenarios.dart';
 import '../services/research/research_store.dart';
+import '../services/research/timed_capture.dart';
 import '../services/traffic_light/traffic_light_field_recorder.dart';
 import 'camera_preview_screen.dart';
 import 'navigation_screen.dart';
@@ -24,7 +28,9 @@ class _ResearchScreenState extends State<ResearchScreen>
   ResearchController? _controller;
   NavigationCoordinator? _navigation;
   void Function()? _detach;
-  final _scenario = TextEditingController(), _group = TextEditingController();
+  final _scenario = TextEditingController(),
+      _group = TextEditingController(),
+      _duration = TextEditingController(text: '${TimedCapture.defaultSeconds}');
   bool _consent = false, _creating = false, _leaving = false;
   String? _message;
   List<ResearchSession> _sessions = [];
@@ -63,6 +69,18 @@ class _ResearchScreenState extends State<ResearchScreen>
         );
       }
     }
+  }
+
+  /// Llena escenario y grupo con la tabla del piloto; se pueden editar.
+  void _applyScenario(ResearchScenario s) {
+    setState(() {
+      _scenario.text = nextScenarioId(
+        s.prefix,
+        _sessions.map((x) => x.scenarioId),
+      );
+      _group.text = s.group;
+      _duration.text = '${s.captureSeconds ?? TimedCapture.defaultSeconds}';
+    });
   }
 
   Future<void> _create() async {
@@ -136,8 +154,10 @@ class _ResearchScreenState extends State<ResearchScreen>
       MaterialPageRoute<void>(
         builder: (_) => _ResearchCamera(
           controller: _controller!,
+          duration: _duration,
           onStart: _start,
           onStop: () => _stop(),
+          onTimerDone: () => _stop('timer_complete'),
         ),
       ),
     );
@@ -172,6 +192,26 @@ class _ResearchScreenState extends State<ResearchScreen>
     }
   }
 
+  /// Exporta de una vez las sesiones selladas sin exportación.
+  Future<void> _exportAll() async {
+    final store = _controller!.store;
+    setState(() => _creating = true);
+    try {
+      final r = await ResearchExporter(
+        store,
+        ResearchExporter.besideStore(store),
+      ).exportAllSealed();
+      if (!mounted) return;
+      setState(() => _message = describeBatchExport(r));
+    } catch (_) {
+      if (mounted) {
+        setState(() => _message = 'No se pudieron leer las sesiones.');
+      }
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
   Future<void> _annotate(ResearchSession session) async {
     if (_controller!.active || _creating) return;
     await _navigation?.stopNavigation();
@@ -191,6 +231,7 @@ class _ResearchScreenState extends State<ResearchScreen>
     WidgetsBinding.instance.removeObserver(this);
     _scenario.dispose();
     _group.dispose();
+    _duration.dispose();
     _detach?.call();
     final navigation = _navigation;
     final controller = _controller;
@@ -240,6 +281,18 @@ class _ResearchScreenState extends State<ResearchScreen>
                     ),
                     if (_message != null)
                       Semantics(liveRegion: true, child: Text(_message!)),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final s in researchScenarios)
+                          OutlinedButton(
+                            onPressed: c.active || _creating
+                                ? null
+                                : () => _applyScenario(s),
+                            child: Text(s.label),
+                          ),
+                      ],
+                    ),
                     TextField(
                       controller: _scenario,
                       enabled: !c.active && !_creating,
@@ -313,6 +366,10 @@ class _ResearchScreenState extends State<ResearchScreen>
                     const Divider(),
                     const Text(
                       'Sesiones guardadas. Anotar solo después de detener la captura.',
+                    ),
+                    OutlinedButton(
+                      onPressed: c.active || _creating ? null : _exportAll,
+                      child: const Text('Exportar todas las sesiones selladas'),
                     ),
                     if (c.store.incompatibleSessions.isNotEmpty)
                       Text(
@@ -504,21 +561,236 @@ class _LiveNoteDialogState extends State<_LiveNoteDialog> {
   }
 }
 
+/// Resumen de una exportación en lote.
+String describeBatchExport(ResearchBatchExport r) => [
+  'Exportadas: ${r.exported.length}. Ya estaban: ${r.alreadyExported.length}.',
+  if (r.outdated.isNotEmpty)
+    'Exportadas antes de terminar de anotar (no se sobrescriben): '
+        '${r.outdated.join(', ')}.',
+  if (r.notSealed.isNotEmpty) 'Sin sellar: ${r.notSealed.join(', ')}.',
+  if (r.failed.isNotEmpty) 'Fallaron: ${r.failed.join(', ')}.',
+  if (r.exported.isNotEmpty)
+    'Copiar con: adb exec-out run-as com.navieyes.navi_eyes '
+        'tar -c no_backup/fusion_exports > exports.tar',
+].join(' ');
+
+/// Tecla de bajar volumen durante la captura: marca genérica. Fuera de la
+/// captura no se toca y el volumen funciona como siempre.
+bool handleResearchVolumeKey(KeyEvent event, ResearchController controller) {
+  if (event.logicalKey != LogicalKeyboardKey.audioVolumeDown ||
+      controller.state != ResearchCaptureState.recording) {
+    return false;
+  }
+  if (event is KeyDownEvent) {
+    controller.markEvent(
+      ResearchEventLabel.generic,
+      source: ResearchEventSource.volumeKey,
+    );
+    unawaited(HapticFeedback.lightImpact());
+  }
+  return true;
+}
+
+/// Duración, cuenta regresiva y tiempo restante de la captura con temporizador.
+class ResearchTimedPanel extends StatelessWidget {
+  const ResearchTimedPanel({
+    super.key,
+    required this.timed,
+    required this.controller,
+    required this.duration,
+  });
+  final TimedCapture timed;
+  final ResearchController controller;
+  final TextEditingController duration;
+
+  void _begin(BuildContext context) {
+    final seconds = int.tryParse(duration.text.trim());
+    try {
+      timed.begin(seconds ?? 0);
+    } on ArgumentError catch (e) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text('${e.message}')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([timed, controller]),
+    builder: (context, _) {
+      final text = Theme.of(context).textTheme;
+      return switch (timed.phase) {
+        TimedCapturePhase.countdown => Column(
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                'Empieza en ${timed.remaining}',
+                style: text.headlineMedium,
+              ),
+            ),
+            TextButton(
+              onPressed: timed.cancelCountdown,
+              child: const Text('Cancelar'),
+            ),
+          ],
+        ),
+        TimedCapturePhase.running => Semantics(
+          liveRegion: true,
+          child: Text('Quedan ${timed.remaining} s', style: text.headlineSmall),
+        ),
+        TimedCapturePhase.finished => Semantics(
+          liveRegion: true,
+          child: Text('Captura terminada y sellada.', style: text.titleMedium),
+        ),
+        TimedCapturePhase.idle
+            when controller.state == ResearchCaptureState.ready =>
+          Row(
+            children: [
+              SizedBox(
+                width: 120,
+                child: TextField(
+                  controller: duration,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Segundos'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => _begin(context),
+                  child: const Text('Iniciar con temporizador'),
+                ),
+              ),
+            ],
+          ),
+        _ => const SizedBox.shrink(),
+      };
+    },
+  );
+}
+
+/// Botones grandes para marcar eventos. Solo guardan tiempo y etiqueta: no son
+/// etiquetas de entrenamiento.
+class ResearchMarkerPanel extends StatelessWidget {
+  const ResearchMarkerPanel({super.key, required this.controller});
+  final ResearchController controller;
+
+  static const labels = [
+    ResearchEventLabel.door,
+    ResearchEventLabel.stairs,
+    ResearchEventLabel.obstacle,
+    ResearchEventLabel.vehicle,
+    ResearchEventLabel.person,
+    ResearchEventLabel.turn,
+    ResearchEventLabel.curb,
+  ];
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: controller,
+    builder: (context, _) {
+      final recording = controller.state == ResearchCaptureState.recording;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Marcadores: ${controller.eventsMarked}. '
+            'Bajar volumen = marca genérica.',
+          ),
+          LayoutBuilder(
+            builder: (context, box) {
+              const gap = 6.0;
+              final width = (box.maxWidth - 3 * gap) / 4;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final label in labels)
+                    SizedBox(
+                      width: width,
+                      height: 56,
+                      child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                        ),
+                        onPressed: recording
+                            ? () {
+                                controller.markEvent(label);
+                                unawaited(HapticFeedback.lightImpact());
+                              }
+                            : null,
+                        child: Text(
+                          label.display,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      );
+    },
+  );
+}
+
 class _ResearchCamera extends StatefulWidget {
   const _ResearchCamera({
     required this.controller,
+    required this.duration,
     required this.onStart,
     required this.onStop,
+    required this.onTimerDone,
   });
   final ResearchController controller;
-  final VoidCallback onStart;
+  final TextEditingController duration;
+  final Future<void> Function() onStart;
   final Future<void> Function() onStop;
+  final Future<void> Function() onTimerDone;
   @override
   State<_ResearchCamera> createState() => _ResearchCameraState();
 }
 
 class _ResearchCameraState extends State<_ResearchCamera> {
   bool _leaving = false;
+  late final TimedCapture _timed;
+
+  @override
+  void initState() {
+    super.initState();
+    _timed = TimedCapture(
+      start: widget.onStart,
+      stop: widget.onTimerDone,
+      isRecording: () =>
+          widget.controller.state == ResearchCaptureState.recording,
+      cue: _cue,
+    );
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  bool _onKey(KeyEvent event) =>
+      handleResearchVolumeKey(event, widget.controller);
+
+  void _cue(TimedCaptureCue cue) {
+    if (cue == TimedCaptureCue.tick) {
+      unawaited(HapticFeedback.selectionClick());
+      return;
+    }
+    unawaited(HapticFeedback.heavyImpact());
+    unawaited(SystemSound.play(SystemSoundType.alert));
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _timed.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: _leaving,
@@ -539,10 +811,29 @@ class _ResearchCameraState extends State<_ResearchCamera> {
                 hazardTrace: widget.controller,
               ),
             ),
-            ResearchCaptureControls(
-              controller: widget.controller,
-              onStart: widget.onStart,
-              onStop: widget.onStop,
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ResearchTimedPanel(
+                      timed: _timed,
+                      controller: widget.controller,
+                      duration: widget.duration,
+                    ),
+                    ResearchMarkerPanel(controller: widget.controller),
+                    ResearchCaptureControls(
+                      controller: widget.controller,
+                      onStart: widget.onStart,
+                      onStop: widget.onStop,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),

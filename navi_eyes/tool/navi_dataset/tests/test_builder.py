@@ -342,5 +342,24 @@ class BuilderTest(unittest.TestCase):
         self.assertEqual(rate["interval_ms"]["median"], 1000)
         self.assertAlmostEqual(rate["records_per_second"], 4 / 4.5)
 
+    def test_events_reach_meta_but_never_input_or_target(self):
+        annotations = (
+            synth.ann("a", "G1", "PA", synth.labels(0.5)),
+            synth.ann("b", "G1", "PB", synth.labels(0.5)),
+        )
+        event = {"at_relative_us": 1_500_000, "label": "giro", "source": "volume_key"}
+        marked = self.rows_of(synth.write_export(
+            self.root / "marked", "S0000000000000001", records=4,
+            segments=(("G1", 0, 4_500_000),), annotations=annotations, events=(event,),
+        ))
+        plain = self.rows_of(self.export_with("plain2", annotations))
+        for m, p in zip(marked, plain):
+            validate_row(m)
+            for key in ("input", "target", "sample_weight", "split", "cv_fold"):
+                self.assertEqual(m[key], p[key])
+            self.assertEqual(m["meta"]["segment_events"], [{"at_relative_us": 1_500_000, "label": "giro"}])
+            self.assertEqual(p["meta"]["segment_events"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -37,11 +37,12 @@ compacto, UTF-8, una entrada por línea):
 | Archivo | Contenido |
 |---|---|
 | `session.json` | session_pseudonym, scenario_id, device_group_label, protocolo, esquema, feature_manifest_hash |
-| `closure.json` | session_duration_us, written, dropped, failed, stop_reason, healthy, source_capture_sha256, traffic_light_field_recorder_active_at_start (de `capture_conditions.json`: false; null en capturas anteriores) |
+| `closure.json` | session_duration_us, written, dropped, failed, stop_reason, healthy, source_capture_sha256, traffic_light_field_recorder_active_at_start y app_build_id (de `capture_conditions.json`; null en capturas anteriores) |
 | `capture.jsonl` | por fila: record_id (`r000001`…), decision_relative_us, features[133], availability_masks[133], component_status_masks[42], source_status[6] (source, status, reason_code, scheduler_skip_reason, age_us, saturated_groups), reference_object (coco_id, label) |
 | `segments.jsonl` | segment_id (seudónimo), start_relative_us, end_relative_us_exclusive, first/last_record_id, record_count, segment_origin (proposed_accepted / proposed_edited / manual; null en segmentos anteriores) |
 | `annotations.jsonl` | todas las revisiones: annotation_id, segment_id, annotator (seudónimo), status, reason_code, supersedes_annotation_id, targets, protocol_version, evidence_consulted (true/false en v2; null en anotaciones v1) |
 | `adjudications.jsonl` | todas las revisiones: adjudication_id, segment_id, adjudicator, adjudicator_role, status, reason_code, reviewed_annotation_ids, supersedes_adjudication_id, targets, protocol_version |
+| `events.jsonl` | marcadores de la captura: at_relative_us, label (puerta, escalera, obstaculo, vehiculo, persona, giro, borde_anden, marca), source (button, volume_key). Opcional: las exportaciones anteriores no lo tienen |
 | `audit/notes.jsonl` | solo si se pide: notas vigentes (at_relative_us, origin, author, text) |
 | `export_manifest.json` + `.sha256` | ver abajo |
 
@@ -107,8 +108,8 @@ input  = features[0:133] + availability_masks[133:266] + component_status_masks[
 target = [object_relevance, object_urgency, environment_relevance,
           environment_urgency, navigation_relevance, navigation_urgency] ∈ [0,1]
 meta   = session_pseudonym, record_id, decision_relative_us, segment_id,
-         segment_record_count, segment_origin, scenario_id, leakage_group_id,
-         target_method,
+         segment_record_count, segment_origin, segment_events[{at_relative_us,
+         label}], scenario_id, leakage_group_id, target_method,
          annotations[{annotation_id, annotator, values[6], evidence_consulted}],
          ignored_annotations[{annotation_id, annotator, status, reason_code}],
          adjudication, export_manifest_sha256, extractor_sha256,

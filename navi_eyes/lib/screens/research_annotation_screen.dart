@@ -3,6 +3,7 @@ import '../services/fusion/fusion_timeline.dart';
 import '../services/research/research_adjudication.dart';
 import '../services/research/research_annotation.dart';
 import '../services/research/research_annotation_guide.dart';
+import '../services/research/research_events.dart';
 import '../services/research/research_evidence.dart';
 import '../services/research/research_note.dart';
 import '../services/research/research_store.dart';
@@ -37,6 +38,7 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
   List<ResearchSegment> _segments = [];
   List<ResearchAnnotation> _annotations = [];
   List<ResearchNote> _notes = [];
+  List<ResearchEvent> _events = [];
   ResearchSegment? _selected;
   SegmentEvidence? _evidence;
   SegmentReview? _review;
@@ -98,8 +100,10 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
       final segments = await widget.store.segments(widget.sessionId);
       final annotations = await widget.store.annotations(widget.sessionId);
       final notes = await widget.store.notes(widget.sessionId);
+      final events = await widget.store.events(widget.sessionId);
       if (!mounted) return;
       setState(() {
+        _events = events;
         _capture = c;
         _segments = segments;
         _annotations = annotations;
@@ -237,7 +241,13 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
     });
     try {
       final (_, records) = await widget.store.verifiedCapture(widget.sessionId);
-      final cuts = proposeCuts(records, c.window);
+      final cuts = proposeCuts(
+        records,
+        c.window,
+        markerUs: [
+          for (final e in _events) c.window.startedUs + e.atRelativeUs,
+        ],
+      );
       if (!mounted) return;
       _disposeProposal();
       setState(() {
@@ -632,7 +642,8 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
                         _select(_segments.firstWhere((s) => s.segmentId == id))
                   : null,
             ),
-            if (_selected != null) ...[
+            if (_selected case final s?) ...[
+              Text(_markersText(s, c.window)),
               if (_evidence case final e?)
                 _EvidencePanel(
                   key: ValueKey('evidence:$_editEpoch'),
@@ -713,6 +724,19 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
         ],
       ),
     );
+  }
+
+  /// «00:14.2 puerta · 00:20.0 giro»: lo que marcó quien grabó. Solo orienta;
+  /// no sugiere valores.
+  String _markersText(ResearchSegment s, SessionWindow w) {
+    final inside = [
+      for (final e in _events)
+        if (s.contains(w.startedUs + e.atRelativeUs))
+          '${formatSessionTime(e.atRelativeUs)} ${e.label.wire.replaceAll('_', ' ')}',
+    ];
+    return inside.isEmpty
+        ? 'Marcadores: ninguno en este segmento.'
+        : 'Marcadores: ${inside.join(' · ')}';
   }
 
   List<Widget> _proposalSection(ResearchCaptureIndex c, bool editable) {

@@ -20,7 +20,9 @@ import 'research_store.dart';
 /// El formato lo verifica `tool/navi_dataset` (y [verifyResearchExport]).
 const researchExportFormat = 'navi_research_export_v1';
 const researchExporterName = 'navi_eyes.research_exporter';
-const researchExporterVersion = '1.0.0';
+// 1.1.0: segment_origin, events.jsonl y app_build_id (sin cambiar el formato
+// de los archivos existentes: solo campos y un archivo nuevos).
+const researchExporterVersion = '1.1.0';
 const researchExportManifestFile = 'export_manifest.json';
 const researchExportManifestHashFile = 'export_manifest.sha256';
 
@@ -40,6 +42,7 @@ const researchExportPrivacy = <String, Object>{
     'adjudications.created_utc',
     'adjudications.embedded segment bounds',
     'notes.created_utc',
+    'events: only relative time, label and source (no audio, image or location)',
     'hazard_trace.jsonl and hazard_closure.json (not needed)',
   ],
   'pseudonymized': [
@@ -99,6 +102,17 @@ class ResearchExportResult {
   final String manifestSha256;
 }
 
+/// Resultado de exportar en lote, por `scenario_id`.
+class ResearchBatchExport {
+  final exported = <String>[];
+  final alreadyExported = <String>[];
+
+  /// Exportadas antes de terminar de anotar: la copia no tiene todo.
+  final outdated = <String>[];
+  final notSealed = <String>[];
+  final failed = <String>[];
+}
+
 class ResearchExporter {
   ResearchExporter(this.store, this.exportsRoot);
   final ResearchStore store;
@@ -142,6 +156,7 @@ class ResearchExporter {
           as Map,
     );
     final conditions = await store.captureConditions(sessionId);
+    final events = await store.events(sessionId);
     final pseudo = sessionPseudonym(sessionId);
     final recordIds = <String, String>{
       for (var i = 0; i < records.length; i++)
@@ -267,6 +282,7 @@ class ResearchExporter {
         // De capture_conditions.json: false desde la Fase 2; null antes.
         'traffic_light_field_recorder_active_at_start':
             conditions?['traffic_light_field_recorder_active_at_start'],
+        'app_build_id': conditions?['app_build_id'],
       }),
       'capture.jsonl': [
         for (final r in records)
@@ -277,6 +293,14 @@ class ResearchExporter {
       'segments.jsonl': segmentLines.join('\n'),
       'annotations.jsonl': annotationLines.join('\n'),
       'adjudications.jsonl': adjudicationLines.join('\n'),
+      'events.jsonl': [
+        for (final e in events)
+          canonicalJson({
+            'at_relative_us': e.atRelativeUs,
+            'label': e.label.wire,
+            'source': e.source.wire,
+          }),
+      ].join('\n'),
       if (includeNotes)
         'audit/notes.jsonl': [
           for (final n in notes)
@@ -320,6 +344,7 @@ class ResearchExporter {
         'records': records.length,
         'segments': segments.length,
         'annotations': annotations.length,
+        'events': events.length,
         'adjudications': adjudications.length,
         'notes_available': notes.length,
         'notes_exported': includeNotes ? notes.length : 0,
@@ -352,6 +377,43 @@ class ResearchExporter {
     final done = await partial.rename(target.path);
     await verifyResearchExport(done);
     return ResearchExportResult(done, manifest, manifestHash);
+  }
+
+  /// Exporta las sesiones selladas que aún no tienen exportación. Nunca
+  /// sobrescribe: si una ya exportada tiene más trabajo (se anotó después),
+  /// solo la informa en [ResearchBatchExport.outdated].
+  Future<ResearchBatchExport> exportAllSealed() async {
+    final result = ResearchBatchExport();
+    for (final session in await store.sessions()) {
+      final id = session.sessionId;
+      final done = File(
+        '${exportsRoot.path}/${sessionPseudonym(id)}/$researchExportManifestFile',
+      );
+      if (!await store.isSealed(id)) {
+        result.notSealed.add(session.scenarioId);
+      } else if (await done.exists()) {
+        final outdated = await _outdated(id, done);
+        (outdated ? result.outdated : result.alreadyExported).add(
+          session.scenarioId,
+        );
+      } else {
+        try {
+          await export(id);
+          result.exported.add(session.scenarioId);
+        } catch (_) {
+          result.failed.add(session.scenarioId);
+        }
+      }
+    }
+    return result;
+  }
+
+  Future<bool> _outdated(String id, File manifest) async {
+    final declared =
+        (jsonDecode(await manifest.readAsString()) as Map)['counts'] as Map;
+    return declared['segments'] != (await store.segments(id)).length ||
+        declared['annotations'] != (await store.annotations(id)).length ||
+        declared['adjudications'] != (await store.adjudications(id)).length;
   }
 
   static Map<String, Object?> _exportRecord(

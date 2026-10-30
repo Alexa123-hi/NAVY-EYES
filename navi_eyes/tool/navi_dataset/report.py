@@ -94,6 +94,7 @@ def quality_report(exports, groups=None, rows=None) -> dict:
     decisions = {e.pseudonym: resolve_export(e) for e in exports}
     segment_status = Counter({s: 0 for s in SEGMENT_STATUSES})
     origins = Counter()
+    event_labels = Counter()
     heads = Counter({"FINAL": 0, "PENDING": 0, "EXCLUDED": 0})
     revisions = Counter({"FINAL": 0, "PENDING": 0, "EXCLUDED": 0})
     per_scenario = Counter()
@@ -102,6 +103,7 @@ def quality_report(exports, groups=None, rows=None) -> dict:
     exceptions = unused = in_segment = in_eligible = ignored = 0
     consulted = Counter({"true": 0, "false": 0, "not_recorded": 0})
     for export in exports:
+        event_labels.update(e["label"] for e in export.events)
         for a in export.annotations:
             revisions[a["status"]] += 1
         for s, d in zip(export.segments, decisions[export.pseudonym]):
@@ -165,6 +167,7 @@ def quality_report(exports, groups=None, rows=None) -> dict:
         "ignored_non_final_heads": ignored,
         "segment_status": dict(segment_status),
         "segment_origin": dict(sorted(origins.items())),
+        "event_markers": dict(sorted(event_labels.items())),
         "capture_rate": {e.pseudonym: capture_rate(e) for e in exports},
         "targets_by_method": {
             "exact_agreement": segment_status["EXACT_AGREEMENT"],

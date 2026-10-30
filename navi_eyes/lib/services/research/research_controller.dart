@@ -10,6 +10,7 @@ import '../hazard/hazard_trace.dart';
 import '../mobility/mobility_perception.dart';
 import '../traffic_light/traffic_light_field_recorder.dart';
 import 'research_annotation.dart';
+import 'research_events.dart';
 import 'research_note.dart';
 import 'research_provenance.dart';
 import 'research_store.dart';
@@ -66,6 +67,11 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
   String? hazardErrorCode;
   int get hazardWritten => _hazardRecorder?.written ?? 0;
   int get hazardDropped => _hazardRecorder?.dropped ?? 0;
+  ResearchEventLog? _events;
+
+  /// Marcadores de esta captura.
+  int eventsMarked = 0;
+  int get eventsFailed => _events?.failed ?? 0;
   int get written => _recorder?.written ?? 0;
   int get accepted => _recorder?.accepted ?? 0;
   int get dropped => _recorder?.dropped ?? 0;
@@ -173,6 +179,8 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
         },
       )..start(scenarioId: session!.scenarioId);
       await _openHazardTrace();
+      _events = ResearchEventLog(store.eventsPath(session!.sessionId));
+      eventsMarked = 0;
       _startedUs = trace!.timeline.clock.nowUs;
       state = ResearchCaptureState.recording;
       if (automaticSampling) {
@@ -257,6 +265,25 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
         createdUtc: trace!.timeline.clock.utcNow,
       ),
     );
+  }
+
+  /// Marcador de evento en el instante actual. Solo encola: nunca retrasa
+  /// el muestreo. False si no se está grabando.
+  bool markEvent(
+    ResearchEventLabel label, {
+    ResearchEventSource source = ResearchEventSource.button,
+  }) {
+    if (state != ResearchCaptureState.recording) return false;
+    _events!.add(
+      ResearchEvent(
+        atRelativeUs: trace!.timeline.clock.nowUs - _startedUs!,
+        label: label,
+        source: source,
+      ),
+    );
+    eventsMarked++;
+    notifyListeners();
+    return true;
   }
 
   Future<void> _openHazardTrace() async {
@@ -374,6 +401,7 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
     state = ResearchCaptureState.stopping;
     notifyListeners();
     try {
+      await _events?.close();
       await _recorder!.close();
       await _writer!.close();
       final healthy = _recorder!.lastError == null && errorCode == null;
