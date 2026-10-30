@@ -58,6 +58,7 @@ Future<ResearchSession> writeSession(
   await File(
     store.capturePath(sessionId),
   ).writeAsString(records.map((r) => r.toJsonLine()).join());
+  await store.writeCaptureConditions(sessionId, fieldRecorderActive: false);
   if (seal) {
     await store.seal(
       session,

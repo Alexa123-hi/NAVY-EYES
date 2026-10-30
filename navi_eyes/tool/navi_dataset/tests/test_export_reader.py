@@ -171,5 +171,35 @@ class ExportReaderTest(unittest.TestCase):
         with self.assertRaisesRegex(DatasetError, "annotation_protocol_version"):
             check_compatible([load_export(legacy), load_export(current)])
 
+    def _edit(self, out, name, change):
+        path = out / name
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+        for row in rows:
+            change(row)
+        path.write_bytes("".join(json.dumps(r, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
+                                 for r in rows).encode("utf-8"))
+        synth.reseal(out)
+
+    def test_capture_with_field_recorder_on_is_rejected(self):
+        out = synth.write_export(self.root)
+        self._edit(out, "closure.json", lambda r: r.update(traffic_light_field_recorder_active_at_start=True))
+        with self.assertRaisesRegex(DatasetError, "grabador de recortes"):
+            load_export(out)
+
+    def test_field_recorder_flag_absent_or_false_is_accepted(self):
+        out = synth.write_export(self.root)
+        self.assertFalse(load_export(out).closure["traffic_light_field_recorder_active_at_start"])
+        self._edit(out, "closure.json", lambda r: r.pop("traffic_light_field_recorder_active_at_start"))
+        load_export(out)  # capturas anteriores a la Fase 2
+
+    def test_segment_origin_values(self):
+        out = synth.write_export(self.root)
+        for value in ("proposed_accepted", "proposed_edited", "manual", None):
+            self._edit(out, "segments.jsonl", lambda r, v=value: r.update(segment_origin=v))
+            self.assertEqual(load_export(out).segments[0]["segment_origin"], value)
+        self._edit(out, "segments.jsonl", lambda r: r.update(segment_origin="auto"))
+        with self.assertRaisesRegex(DatasetError, "segment_origin"):
+            load_export(out)
+
 if __name__ == "__main__":
     unittest.main()

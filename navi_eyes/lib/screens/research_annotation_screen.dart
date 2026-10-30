@@ -7,6 +7,7 @@ import '../services/research/research_evidence.dart';
 import '../services/research/research_note.dart';
 import '../services/research/research_store.dart';
 import '../services/research/research_time.dart';
+import '../services/research/segment_proposal.dart';
 
 import '../widgets/voice_screen.dart';
 
@@ -48,6 +49,9 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
   SegmentEvidence? _previewEvidence;
   String? _previewFor;
 
+  // Cortes propuestos por la app, cada uno con la decisión de la persona.
+  List<_CutEdit>? _proposal;
+
   final _annotator = TextEditingController();
   final Map<String, double?> _targets = {
     for (final k in researchTargetNames) k: null,
@@ -59,6 +63,11 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
   /// este segmento antes de guardar. No cambia ninguna etiqueta.
   bool _evidenceConsulted = false;
   bool _previewEvidenceOpened = false;
+
+  /// La comparación con otros anotadores se abrió para adjudicar sin una
+  /// FINAL propia: desde entonces esta pantalla no guarda anotaciones de este
+  /// segmento (para no anclar el juicio en el de otros).
+  bool _comparisonRevealed = false;
 
   final _adjudicator = TextEditingController();
   final Map<String, double?> _adjudicated = {
@@ -134,6 +143,7 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
       _status = AnnotationStatus.pending;
       _reason = null;
       _evidenceConsulted = false;
+      _comparisonRevealed = false;
       _adjudicationStatus = AdjudicationStatus.resolved;
       _adjudicationReason = null;
       _message = null;
@@ -216,8 +226,131 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
     }
   }
 
+  /// Propone cortes a partir de la captura sellada. No crea nada ni sugiere
+  /// targets: cada corte queda pendiente hasta que la persona decide.
+  Future<void> _propose() async {
+    final c = _capture;
+    if (c == null) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final (_, records) = await widget.store.verifiedCapture(widget.sessionId);
+      final cuts = proposeCuts(records, c.window);
+      if (!mounted) return;
+      _disposeProposal();
+      setState(() {
+        _proposal = [
+          for (final cut in cuts)
+            _CutEdit(
+              cut,
+              TextEditingController(
+                text: formatSessionTime(c.window.toRelative(cut.atUs)),
+              ),
+            ),
+        ];
+        if (cuts.isEmpty) {
+          _message =
+              'Sin cortes: la sesión dura menos de 16 s; queda un solo '
+              'segmento.';
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _message = 'No se pudo proponer segmentos.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Los cortes tal como los dejó la persona (la hora original si no la
+  /// cambió, para no perder precisión al mostrarla en décimas).
+  List<ReviewedCut> _reviewedCuts(SessionWindow window) => [
+    for (final e in _proposal!)
+      ReviewedCut(
+        proposedUs: e.cut.atUs,
+        finalUs: e.time.text == e.initialText
+            ? e.cut.atUs
+            : window.toMonotonic(parseSessionTime(e.time.text)),
+        decision: e.decision,
+      ),
+  ];
+
+  Future<void> _createProposed() async {
+    final c = _capture;
+    if (c == null || _proposal == null) return;
+    final List<PlannedSegment> plan;
+    try {
+      plan = planSegments(c.window, _reviewedCuts(c.window));
+    } on FormatException catch (e) {
+      setState(() => _message = e.message);
+      return;
+    } on RangeError {
+      setState(() => _message = 'Un corte quedó fuera de la sesión.');
+      return;
+    } on ArgumentError catch (e) {
+      setState(() => _message = '${e.message}');
+      return;
+    }
+    setState(() => _busy = true);
+    var created = 0;
+    try {
+      for (final segment in plan) {
+        await widget.store.createSegment(
+          sessionId: widget.sessionId,
+          segmentId: 'seg_${(created + 1).toString().padLeft(3, '0')}',
+          startUs: segment.startUs,
+          endUs: segment.endUs,
+          origin: segment.origin,
+        );
+        created++;
+      }
+      _disposeProposal();
+      setState(() {
+        _proposal = null;
+        _message = '$created segmentos creados.';
+      });
+    } catch (_) {
+      setState(
+        () => _message =
+            'Se crearon $created de ${plan.length} segmentos; el siguiente '
+            'no tiene registros o se solapa. Revisa los cortes.',
+      );
+    } finally {
+      await _load();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _disposeProposal() {
+    for (final e in _proposal ?? const <_CutEdit>[]) {
+      e.time.dispose();
+    }
+  }
+
+  /// La revisión vigente de quien anota (el id escrito) en este segmento es
+  /// FINAL.
+  bool get _ownFinalSaved {
+    final mine = _annotations
+        .where(
+          (a) =>
+              a.segment.segmentId == _selected?.segmentId &&
+              a.annotatorId == _annotator.text.trim(),
+        )
+        .toList();
+    return mine.isNotEmpty && mine.last.status == AnnotationStatus.finalised;
+  }
+
   Future<void> _save() async {
     if (_selected == null || !_confirmed) return;
+    if (_comparisonRevealed && !_ownFinalSaved) {
+      setState(
+        () => _message =
+            'Ya viste la comparación con otros anotadores: no puedes anotar '
+            'este segmento desde aquí.',
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
       final previous = _annotations
@@ -357,6 +490,7 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
 
   @override
   void dispose() {
+    _disposeProposal();
     for (final c in [
       _segment,
       _start,
@@ -480,6 +614,7 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
                   : null,
               child: const Text('Crear segmento'),
             ),
+            ..._proposalSection(c, editable),
             const Divider(),
             DropdownButtonFormField<String>(
               initialValue: _selected?.segmentId,
@@ -517,6 +652,7 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
               TextField(
                 controller: _annotator,
                 enabled: editable,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'Identificador anónimo del anotador',
                 ),
@@ -579,6 +715,116 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
     );
   }
 
+  List<Widget> _proposalSection(ResearchCaptureIndex c, bool editable) {
+    final proposal = _proposal;
+    final title = Text(
+      'Propuesta de segmentos',
+      style: Theme.of(context).textTheme.titleMedium,
+    );
+    if (_segments.isNotEmpty && proposal == null) {
+      return [
+        const Divider(),
+        title,
+        const Text(
+          'La sesión ya tiene segmentos: la propuesta solo se usa en una '
+          'sesión sin segmentos.',
+        ),
+      ];
+    }
+    List<PlannedSegment>? plan;
+    if (proposal != null) {
+      try {
+        plan = planSegments(c.window, _reviewedCuts(c.window));
+      } catch (_) {
+        plan = null;
+      }
+    }
+    return [
+      const Divider(),
+      title,
+      const Text(
+        'La app propone cortes donde cambia lo grabado (fuentes, objetos, '
+        'entorno, navegación, proximidad), con segmentos de 8 a 25 s. No '
+        'sugiere valores: acepta, mueve (cambia la hora y acepta) o descarta '
+        'cada corte.',
+      ),
+      OutlinedButton(
+        onPressed: editable && _segments.isEmpty ? _propose : null,
+        child: const Text('Proponer segmentos'),
+      ),
+      if (proposal != null) ...[
+        for (final (i, e) in proposal.indexed)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: TextField(
+                    key: ValueKey('cut-time-$i'),
+                    controller: e.time,
+                    enabled: editable,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'Corte ${i + 1} (mm:ss)',
+                      helperText: e.cut.reasons.map((r) => r.label).join(', '),
+                      helperMaxLines: 2,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: DropdownButtonFormField<CutDecision>(
+                    key: ValueKey('cut-decision-$i'),
+                    initialValue: e.decision,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Decisión'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: CutDecision.pending,
+                        child: Text('Pendiente'),
+                      ),
+                      DropdownMenuItem(
+                        value: CutDecision.accepted,
+                        child: Text('Aceptar'),
+                      ),
+                      DropdownMenuItem(
+                        value: CutDecision.discarded,
+                        child: Text('Descartar'),
+                      ),
+                    ],
+                    onChanged: editable
+                        ? (v) => setState(() => e.decision = v!)
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (plan != null)
+          Text(
+            'Quedarían ${plan.length} segmentos: ${_describePlan(plan, c.window)}',
+          )
+        else
+          const Text('Decide todos los cortes para ver los segmentos.'),
+        FilledButton(
+          onPressed: editable && plan != null ? _createProposed : null,
+          child: const Text('Crear segmentos propuestos'),
+        ),
+      ],
+    ];
+  }
+
+  static String _describePlan(List<PlannedSegment> plan, SessionWindow w) =>
+      plan
+          .map(
+            (p) =>
+                '${formatSessionTime(w.toRelative(p.startUs))} '
+                '(${durationSeconds(p.startUs, p.endUs).toStringAsFixed(1)} s)',
+          )
+          .join(' · ');
+
   List<Widget> _targetSelectors(
     Map<String, double?> values,
     String scope,
@@ -610,6 +856,30 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
   List<Widget> _reviewSection(SegmentReview review, bool editable) {
     final agreement = review.agreement;
     final status = review.status;
+    if (!_ownFinalSaved && !_comparisonRevealed) {
+      return [
+        const SizedBox(height: 12),
+        Text(
+          'Comparación entre anotadores',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const Text(
+          'Se muestra cuando guardes tu anotación FINAL de este segmento, para '
+          'que los juicios de otros no influyan en el tuyo.',
+        ),
+        OutlinedButton(
+          onPressed: editable
+              ? () => setState(() {
+                  _comparisonRevealed = true;
+                  _message =
+                      'Comparación abierta para adjudicar: desde aquí ya no '
+                      'puedes anotar este segmento.';
+                })
+              : null,
+          child: const Text('Soy adjudicador: ver la comparación'),
+        ),
+      ];
+    }
     return [
       const SizedBox(height: 12),
       Text(
@@ -772,6 +1042,15 @@ class _ResearchAnnotationScreenState extends State<ResearchAnnotationScreen> {
       ),
     ];
   }
+}
+
+/// Un corte propuesto y lo que la persona decide sobre él.
+class _CutEdit {
+  _CutEdit(this.cut, this.time) : initialText = time.text;
+  final ProposedCut cut;
+  final TextEditingController time;
+  final String initialText;
+  CutDecision decision = CutDecision.pending;
 }
 
 /// Guía breve de los seis targets y de la escala.

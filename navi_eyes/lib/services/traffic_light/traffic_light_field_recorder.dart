@@ -42,6 +42,10 @@ class TrafficLightFieldRecorder {
   /// Recortes guardados en la prueba actual.
   final ValueNotifier<int> saved = ValueNotifier(0);
 
+  /// true mientras el Modo Investigación tiene una sesión abierta (lo
+  /// mantiene `ResearchController`). Los dos no pueden estar activos a la vez.
+  final ValueNotifier<bool> researchCaptureActive = ValueNotifier(false);
+
   Directory? _directory;
   final Stopwatch _clock = Stopwatch();
   Future<void> _pending = Future.value();
@@ -54,9 +58,13 @@ class TrafficLightFieldRecorder {
     return Directory('${research.root.parent.path}/traffic_light_field');
   }
 
-  /// Empieza una prueba nueva en su propia carpeta.
+  /// Empieza una prueba nueva en su propia carpeta. Falla con
+  /// [ExclusiveModeError] si el Modo Investigación tiene una sesión abierta.
   Future<void> start() async {
     if (enabled.value) return;
+    if (researchCaptureActive.value) {
+      throw const ExclusiveModeError(researchBlocksFieldMessage);
+    }
     final now = DateTime.now();
     String two(int v) => v.toString().padLeft(2, '0');
     final name =
@@ -145,6 +153,22 @@ class TrafficLightFieldRecorder {
     ].join(',');
   }
 }
+
+/// El grabador de recortes y el Modo Investigación no pueden estar activos a
+/// la vez: lo que uno graba no debe depender del otro.
+class ExclusiveModeError implements Exception {
+  const ExclusiveModeError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+const researchBlocksFieldMessage =
+    'Hay una sesión del Modo Investigación abierta. Termínala y sal del Modo '
+    'Investigación antes de guardar recortes de semáforo.';
+const fieldBlocksResearchMessage =
+    'El grabador de recortes de semáforo está encendido. Apágalo en el modo '
+    'técnico antes de crear o iniciar una captura de investigación.';
 
 /// Nombres de las clases como en el dataset y `evaluate.py` (orden del modelo).
 const fieldClassNames = [

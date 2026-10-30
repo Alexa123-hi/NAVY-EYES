@@ -114,6 +114,7 @@ def write_export(root, pseudo="S0000000000000001", records=4, segments=(("G1", 0
             "first_record_id": inside[0]["record_id"] if inside else None,
             "last_record_id": inside[-1]["record_id"] if inside else None,
             "record_count": len(inside),
+            "segment_origin": "manual",
         })
     files = {
         "session.json": [{
@@ -124,6 +125,7 @@ def write_export(root, pseudo="S0000000000000001", records=4, segments=(("G1", 0
         "closure.json": [{
             "session_duration_us": duration, "written": records, "dropped": 0, "failed": 0,
             "stop_reason": "operator_stop", "healthy": True, "source_capture_sha256": "c" * 64,
+            "traffic_light_field_recorder_active_at_start": False,
         }],
         "capture.jsonl": rows,
         "segments.jsonl": segs,

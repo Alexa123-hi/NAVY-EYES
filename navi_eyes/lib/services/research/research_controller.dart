@@ -8,6 +8,7 @@ import '../fusion/fusion_trace_collector.dart';
 import '../hazard/hazard_scorer.dart';
 import '../hazard/hazard_trace.dart';
 import '../mobility/mobility_perception.dart';
+import '../traffic_light/traffic_light_field_recorder.dart';
 import 'research_annotation.dart';
 import 'research_note.dart';
 import 'research_provenance.dart';
@@ -30,8 +31,15 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
     this.store, {
     FusionClock Function()? clockFactory,
     this.automaticSampling = true,
-  }) : _clockFactory = clockFactory ?? FusionClock.new;
+    TrafficLightFieldRecorder? fieldRecorder,
+  }) : _clockFactory = clockFactory ?? FusionClock.new,
+       fieldRecorder = fieldRecorder ?? TrafficLightFieldRecorder.instance;
   final ResearchStore store;
+
+  /// El grabador de recortes de semáforo: no puede estar encendido mientras
+  /// haya una sesión abierta, y esta lo bloquea mientras exista.
+  final TrafficLightFieldRecorder fieldRecorder;
+  bool _holdsFieldLock = false;
   final FusionClock Function() _clockFactory;
 
   /// False only for deterministic tests/explicit host-driven sampling.
@@ -75,6 +83,9 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
   }) {
     if (_creating != null || active || state == ResearchCaptureState.closed) {
       return Future.error(StateError('Captura ocupada/cerrada.'));
+    }
+    if (fieldRecorder.enabled.value) {
+      return Future.error(const ExclusiveModeError(fieldBlocksResearchMessage));
     }
     return _creating = _createSession(
       scenarioId: scenarioId,
@@ -132,6 +143,9 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
         StateError('Crea una sesión nueva antes de iniciar.'),
       );
     }
+    if (fieldRecorder.enabled.value) {
+      return Future.error(const ExclusiveModeError(fieldBlocksResearchMessage));
+    }
     return _starting = _start().whenComplete(() => _starting = null);
   }
 
@@ -142,6 +156,11 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
     state = ResearchCaptureState.starting;
     notifyListeners();
     try {
+      // Queda en capture_conditions.json: empezó con el grabador apagado.
+      await store.writeCaptureConditions(
+        session!.sessionId,
+        fieldRecorderActive: fieldRecorder.enabled.value,
+      );
       _writer = await FusionJsonlFileWriter.open(
         store.capturePath(session!.sessionId),
       );
@@ -395,9 +414,28 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
     state = ResearchCaptureState.closed;
   }
 
+  /// Mientras haya una sesión abierta (creada, grabando o cerrándose) el
+  /// grabador de recortes queda bloqueado.
+  @override
+  void notifyListeners() {
+    final hold =
+        active ||
+        state == ResearchCaptureState.ready ||
+        state == ResearchCaptureState.stopped;
+    if (hold != _holdsFieldLock) {
+      _holdsFieldLock = hold;
+      fieldRecorder.researchCaptureActive.value = hold;
+    }
+    super.notifyListeners();
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
+    if (_holdsFieldLock) {
+      _holdsFieldLock = false;
+      fieldRecorder.researchCaptureActive.value = false;
+    }
     super.dispose();
   }
 }

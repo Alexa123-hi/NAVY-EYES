@@ -106,6 +106,7 @@ def build_rows(exports, groups):
                         "decision_relative_us": r["decision_relative_us"],
                         "segment_id": segment["segment_id"],
                         "segment_record_count": len(inside),
+                        "segment_origin": segment.get("segment_origin"),
                         "scenario_id": export.session.get("scenario_id"),
                         "leakage_group_id": groups[export.pseudonym],
                         "target_method": decision.method,

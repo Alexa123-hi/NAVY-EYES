@@ -1,1 +1,1 @@
-{"dropped":0,"failed":0,"healthy":true,"session_duration_us":4500000,"source_capture_sha256":"221dd08b90517c3cf0d1385fc9353d8e6e9a13aa1599327092bd389962fd4cb4","stop_reason":"operator_stop","written":4}
+{"dropped":0,"failed":0,"healthy":true,"session_duration_us":4500000,"source_capture_sha256":"221dd08b90517c3cf0d1385fc9353d8e6e9a13aa1599327092bd389962fd4cb4","stop_reason":"operator_stop","traffic_light_field_recorder_active_at_start":false,"written":4}

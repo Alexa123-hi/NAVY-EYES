@@ -38,6 +38,8 @@ REQUIRED_FILES = {
     "adjudications.jsonl",
 }
 OPTIONAL_FILES = {"audit/notes.jsonl"}
+# null = segmento anterior a la Fase 2 (sin registro de origen).
+SEGMENT_ORIGINS = (None, "proposed_accepted", "proposed_edited", "manual")
 
 
 @dataclass
@@ -159,6 +161,10 @@ def load_export(path, expected_feature_manifest_hash=None) -> Export:
         "source_capture_sha256"
     ):
         _fail(path, "la sesión no se cerró correctamente.")
+    # Desde la Fase 2 la captura registra que el grabador de recortes de
+    # semáforo estaba apagado (la app no deja iniciar con él encendido).
+    if closure.get("traffic_light_field_recorder_active_at_start") not in (None, False):
+        _fail(path, "la captura empezó con el grabador de recortes de semáforo encendido.")
     duration = manifest.get("session_duration_us")
     if not isinstance(duration, int) or duration < 0 or closure.get("session_duration_us") != duration:
         _fail(path, "duración de sesión inválida.")
@@ -199,6 +205,8 @@ def load_export(path, expected_feature_manifest_hash=None) -> Export:
         last_end = end
         if s["segment_id"] in seen_segments:
             _fail(path, f"segmento duplicado {s['segment_id']}.")
+        if s.get("segment_origin") not in SEGMENT_ORIGINS:
+            _fail(path, f"segmento {s['segment_id']}: segment_origin desconocido.")
         seen_segments.add(s["segment_id"])
         inside = [r for r in records if start <= r["decision_relative_us"] < end]
         if (

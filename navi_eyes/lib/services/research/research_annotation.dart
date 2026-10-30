@@ -33,6 +33,13 @@ void validateResearchId(String value) {
 
 enum AnnotationStatus { pending, excluded, finalised }
 
+/// Cómo nació un segmento: propuesto por la app y aceptado tal cual, propuesto
+/// y movido o fusionado por la persona, o escrito a mano. Solo metadata: no es
+/// target ni entrada del modelo. Los segmentos anteriores no lo tienen (null).
+enum SegmentOrigin { proposedAccepted, proposedEdited, manual }
+
+const segmentOriginNames = ['proposed_accepted', 'proposed_edited', 'manual'];
+
 const annotationStatusNames = ['PENDING', 'EXCLUDED', 'FINAL'];
 
 class ResearchSegment {
@@ -46,6 +53,7 @@ class ResearchSegment {
     required this.lastRecordId,
     required this.recordCount,
     required this.captureSha256,
+    this.origin,
   }) {
     for (final id in [segmentId, sessionId, scenarioId]) {
       validateResearchId(id);
@@ -66,6 +74,7 @@ class ResearchSegment {
       lastRecordId,
       captureSha256;
   final int startUs, endUs, recordCount;
+  final SegmentOrigin? origin;
   bool contains(int decisionUs) => startUs <= decisionUs && decisionUs < endUs;
   bool overlaps(ResearchSegment other) =>
       sessionId == other.sessionId &&
@@ -81,6 +90,7 @@ class ResearchSegment {
     'last_record_id': lastRecordId,
     'record_count': recordCount,
     'capture_sha256': captureSha256,
+    if (origin case final o?) 'segment_origin': segmentOriginNames[o.index],
   };
   factory ResearchSegment.fromJson(Map<String, dynamic> j) => ResearchSegment(
     segmentId: j['segment_id'] as String,
@@ -92,6 +102,12 @@ class ResearchSegment {
     lastRecordId: j['last_record_id'] as String,
     recordCount: j['record_count'] as int,
     captureSha256: j['capture_sha256'] as String,
+    origin: switch (j['segment_origin']) {
+      null => null,
+      final String name when segmentOriginNames.contains(name) =>
+        SegmentOrigin.values[segmentOriginNames.indexOf(name)],
+      _ => throw const FormatException('segment_origin desconocido.'),
+    },
   );
 }
 

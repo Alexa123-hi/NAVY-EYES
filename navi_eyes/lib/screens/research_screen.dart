@@ -5,6 +5,7 @@ import '../services/research/research_controller.dart';
 import '../services/research/research_export.dart';
 import '../services/research/research_note.dart';
 import '../services/research/research_store.dart';
+import '../services/traffic_light/traffic_light_field_recorder.dart';
 import 'camera_preview_screen.dart';
 import 'navigation_screen.dart';
 import 'research_annotation_screen.dart';
@@ -82,6 +83,8 @@ class _ResearchScreenState extends State<ResearchScreen>
       _navigation = NavigationCoordinator();
       _detach = _controller!.trace!.attachNavigation(_navigation!);
       await _reload();
+    } on ExclusiveModeError catch (e) {
+      if (mounted) setState(() => _message = e.message);
     } catch (_) {
       if (mounted) {
         setState(
@@ -97,6 +100,8 @@ class _ResearchScreenState extends State<ResearchScreen>
   Future<void> _start() async {
     try {
       await _controller!.start();
+    } on ExclusiveModeError catch (e) {
+      if (mounted) setState(() => _message = e.message);
     } catch (_) {
       if (mounted) setState(() => _message = 'No se pudo iniciar la captura.');
     }

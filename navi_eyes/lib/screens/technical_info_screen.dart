@@ -220,6 +220,8 @@ class _TrafficLightFieldSwitchState extends State<TrafficLightFieldSwitch> {
     });
     try {
       on ? await _recorder.start() : await _recorder.stop();
+    } on ExclusiveModeError catch (e) {
+      _error = e.message;
     } catch (_) {
       _error = 'No se pudo preparar la carpeta de recortes.';
     } finally {
@@ -229,20 +231,27 @@ class _TrafficLightFieldSwitchState extends State<TrafficLightFieldSwitch> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_recorder.enabled, _recorder.saved]),
+    listenable: Listenable.merge([
+      _recorder.enabled,
+      _recorder.saved,
+      _recorder.researchCaptureActive,
+    ]),
     builder: (context, _) {
       final on = _recorder.enabled.value;
+      final blocked = !on && _recorder.researchCaptureActive.value;
       final folder = _recorder.directory?.path.split('/').last;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SwitchListTile(
             value: on,
-            onChanged: _busy ? null : _toggle,
+            onChanged: _busy || blocked ? null : _toggle,
             title: const Text('Guardar recortes de semáforo (prueba de campo)'),
             subtitle: Text(
               on
                   ? 'Guardando: ${_recorder.saved.value} recortes en $folder.'
+                  : blocked
+                  ? researchBlocksFieldMessage
                   : 'Guarda cada recorte que YOLO entrega a la red de '
                         'semáforos, con su predicción, para medir el modelo. '
                         'No entra al Modo Investigación ni al modelo de pesos.',

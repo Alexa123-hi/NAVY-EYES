@@ -70,6 +70,44 @@ Las 308 entradas, los 6 targets, la escala y el protocolo de captura
   alguno → NEEDS_ADJUDICATION. Detalle en `FUSION_DATASET_PIPELINE.md`.
 - **Build congelado por ronda** (ver `FUSION_DATASET_PIPELINE.md` §7).
 
+## Herramientas de anotación para el piloto (30 de octubre de 2026)
+
+Las 308 entradas, los 6 targets, el consenso y la adjudicación no cambian.
+
+- **Propuesta de segmentos.** En la anotación posterior, «Proponer segmentos»
+  lee `capture.jsonl` (sesión sellada y verificada) y propone cortes donde
+  cambia lo grabado: estado de una fuente, aparición o desaparición de un grupo
+  YOLO, clase dominante de SegFormer en una zona, navegación activa o un salto
+  ≥ 0,3 de proximidad relativa de Depth. Se eligen primero los cambios con más
+  motivos, a ≥ 8 s entre sí y de los extremos; los tramos de más de 25 s se
+  parten en partes iguales (`navi_segment_proposal_v1`,
+  `lib/services/research/segment_proposal.dart`). Cada corte muestra solo la
+  fuente que cambió (p. ej. «objetos (YOLO)»), nunca qué se vio, y queda
+  **pendiente** hasta que la persona lo acepta, lo mueve (cambia la hora y lo
+  acepta) o lo descarta. Solo con todos decididos se crean los segmentos
+  (`seg_001`, `seg_002`…). La propuesta no sugiere targets ni prellena nada, y
+  solo se ofrece en una sesión sin segmentos.
+- **`segment_origin`** (metadata del segmento, no target ni entrada):
+  `proposed_accepted` (sus dos bordes son cortes aceptados sin mover y no se
+  descartó ningún corte dentro), `proposed_edited` (algún borde se movió o se
+  fusionaron tramos al descartar) o `manual` (creado con inicio y fin
+  escritos). Los segmentos anteriores no lo tienen (null). Se exporta en
+  `segments.jsonl` y llega al dataset en `meta.segment_origin`.
+- **Sin anclaje.** La comparación entre anotadores (valores, nombres y estados
+  de los demás) está oculta hasta que quien anota (el id escrito) tiene su FINAL
+  vigente en ese segmento. Un adjudicador que no anotó puede abrirla con «Soy
+  adjudicador: ver la comparación»; desde ese momento la pantalla no le deja
+  guardar una anotación de ese segmento (vuelve a permitirlo al elegir otro
+  segmento). Depende de que cada persona use su propio id.
+- **Exclusión con el grabador de semáforos.** El Modo Investigación y
+  «Guardar recortes de semáforo (prueba de campo)» no pueden estar activos a la
+  vez: con el grabador encendido no se crea ni se inicia una sesión, y con una
+  sesión abierta (desde que se crea hasta salir del Modo Investigación) el
+  interruptor queda bloqueado con un mensaje. Al iniciar la captura se escribe
+  `capture_conditions.json` con `traffic_light_field_recorder_active_at_start:
+  false` (archivo aparte: el contrato de `closure.json` no cambia); la
+  exportación lo lleva en su `closure.json` y el builder rechaza una con true.
+
 ## Uso del Modo Investigación
 
 Acceso: Inicio → Modo técnico → Modo Investigación. No cambia los flujos

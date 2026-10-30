@@ -37,9 +37,9 @@ compacto, UTF-8, una entrada por línea):
 | Archivo | Contenido |
 |---|---|
 | `session.json` | session_pseudonym, scenario_id, device_group_label, protocolo, esquema, feature_manifest_hash |
-| `closure.json` | session_duration_us, written, dropped, failed, stop_reason, healthy, source_capture_sha256 |
+| `closure.json` | session_duration_us, written, dropped, failed, stop_reason, healthy, source_capture_sha256, traffic_light_field_recorder_active_at_start (de `capture_conditions.json`: false; null en capturas anteriores) |
 | `capture.jsonl` | por fila: record_id (`r000001`…), decision_relative_us, features[133], availability_masks[133], component_status_masks[42], source_status[6] (source, status, reason_code, scheduler_skip_reason, age_us, saturated_groups), reference_object (coco_id, label) |
-| `segments.jsonl` | segment_id (seudónimo), start_relative_us, end_relative_us_exclusive, first/last_record_id, record_count |
+| `segments.jsonl` | segment_id (seudónimo), start_relative_us, end_relative_us_exclusive, first/last_record_id, record_count, segment_origin (proposed_accepted / proposed_edited / manual; null en segmentos anteriores) |
 | `annotations.jsonl` | todas las revisiones: annotation_id, segment_id, annotator (seudónimo), status, reason_code, supersedes_annotation_id, targets, protocol_version, evidence_consulted (true/false en v2; null en anotaciones v1) |
 | `adjudications.jsonl` | todas las revisiones: adjudication_id, segment_id, adjudicator, adjudicator_role, status, reason_code, reviewed_annotation_ids, supersedes_adjudication_id, targets, protocol_version |
 | `audit/notes.jsonl` | solo si se pide: notas vigentes (at_relative_us, origin, author, text) |
@@ -107,7 +107,8 @@ input  = features[0:133] + availability_masks[133:266] + component_status_masks[
 target = [object_relevance, object_urgency, environment_relevance,
           environment_urgency, navigation_relevance, navigation_urgency] ∈ [0,1]
 meta   = session_pseudonym, record_id, decision_relative_us, segment_id,
-         segment_record_count, scenario_id, leakage_group_id, target_method,
+         segment_record_count, segment_origin, scenario_id, leakage_group_id,
+         target_method,
          annotations[{annotation_id, annotator, values[6], evidence_consulted}],
          ignored_annotations[{annotation_id, annotator, status, reason_code}],
          adjudication, export_manifest_sha256, extractor_sha256,
@@ -225,6 +226,34 @@ alteran las entradas, pero también conviene evitarlos durante una ronda.
 
 Para el micro-piloto se usa **build debug + adb** (§1). La exportación desde
 un build release no está implementada.
+
+## 8. Frecuencia de captura (~1 Hz)
+
+`ResearchController` muestrea con un `Timer.periodic` de 1 s y descarta una
+muestra si la anterior fue hace menos de 1 s, así que la captura es ≤ 1 Hz por
+diseño. El grabador de recortes de semáforo no toca ese temporizador; apagado,
+solo añade una comprobación booleana por semáforo clasificado.
+
+`python -m navi_dataset report EXPORT` incluye `capture_rate` por sesión:
+`records`, `duration_s`, `records_per_second` y los intervalos entre filas
+(`median`, `p95`, `max`, en ms).
+
+**Procedimiento en el S24 FE** (antes de la primera ronda, sin anotar):
+
+1. Con el APK de la Fase 2, grabador de semáforos apagado: Modo Investigación →
+   sesión `rate_check_new` (grupo `rate_check`) → «Abrir cámara de
+   investigación» → «Iniciar captura» → 120 s con el teléfono quieto en un
+   pasillo → «Detener captura» → «Exportar».
+2. Repetir con el APK anterior a la Fase 1 (commit `dfa2392`) como
+   `rate_check_old`, en el mismo lugar.
+3. Copiar con adb (§1) y ejecutar `report` sobre las dos exportaciones.
+4. Aceptable: en ambas `records` ≥ 0,95 × `duration_s` (unas 114 filas en
+   120 s), mediana del intervalo entre 1.000 y 1.050 ms, y p95 de la nueva
+   como mucho 100 ms mayor que la anterior. Una diferencia mayor indica que el
+   pipeline de cámara retrasa el temporizador.
+
+Las sesiones `rate_check_*` son de verificación técnica: no se anotan ni
+entran al dataset.
 
 **Estado de los datos:** la infraestructura está validada con TEST DATA
 (fixtures sintéticas y la exportación golden de `test/fixtures`). Dataset real:

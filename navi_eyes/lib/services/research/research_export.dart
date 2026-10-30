@@ -141,6 +141,7 @@ class ResearchExporter {
           )
           as Map,
     );
+    final conditions = await store.captureConditions(sessionId);
     final pseudo = sessionPseudonym(sessionId);
     final recordIds = <String, String>{
       for (var i = 0; i < records.length; i++)
@@ -175,6 +176,11 @@ class ResearchExporter {
           'first_record_id': recordIds[s.firstRecordId],
           'last_record_id': recordIds[s.lastRecordId],
           'record_count': s.recordCount,
+          // Metadata: propuesto/aceptado, propuesto/editado o manual (null en
+          // segmentos anteriores a la Fase 2).
+          'segment_origin': s.origin == null
+              ? null
+              : segmentOriginNames[s.origin!.index],
         }),
       );
     }
@@ -258,6 +264,9 @@ class ResearchExporter {
         'stop_reason': closure['stop_reason'],
         'healthy': closure['healthy'],
         'source_capture_sha256': capture.sha256,
+        // De capture_conditions.json: false desde la Fase 2; null antes.
+        'traffic_light_field_recorder_active_at_start':
+            conditions?['traffic_light_field_recorder_active_at_start'],
       }),
       'capture.jsonl': [
         for (final r in records)

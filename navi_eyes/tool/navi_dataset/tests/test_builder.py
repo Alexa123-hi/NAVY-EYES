@@ -326,5 +326,21 @@ class BuilderTest(unittest.TestCase):
             self.assertAlmostEqual(v, 0.5833333333333334, places=12)
         self.assertEqual(sorted(a["values"][0] for a in rows[0]["meta"]["annotations"]), [0.5, 0.5, 0.75])
 
+    def test_segment_origin_is_meta_and_capture_rate_is_reported(self):
+        export = self.export_with("origin", (
+            synth.ann("a", "G1", "PA", synth.labels(0.5)),
+            synth.ann("b", "G1", "PB", synth.labels(0.5)),
+        ))
+        rows = self.rows_of(export)
+        self.assertTrue(all(r["meta"]["segment_origin"] == "manual" for r in rows))
+        self.assertTrue(all(len(r["input"]) == 308 for r in rows))
+        report = quality_report(load_exports([export]))
+        self.assertEqual(report["segment_origin"], {"manual": 1})
+        rate = report["capture_rate"]["S0000000000000001"]
+        # TEST DATA: 4 filas a 1 s en 4,5 s de sesión.
+        self.assertEqual(rate["records"], 4)
+        self.assertEqual(rate["interval_ms"]["median"], 1000)
+        self.assertAlmostEqual(rate["records_per_second"], 4 / 4.5)
+
 if __name__ == "__main__":
     unittest.main()

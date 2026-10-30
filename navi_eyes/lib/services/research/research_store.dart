@@ -323,6 +323,31 @@ class ResearchStore {
     });
   }
 
+  String _conditionsPath(String id) =>
+      '${sessionDirectory(id).path}/capture_conditions.json';
+
+  /// Condiciones al iniciar la captura, en su propio archivo (no cambia el
+  /// contrato de `closure.json`): por ahora, que el grabador de recortes de
+  /// semáforo estaba apagado. Se escribe una sola vez.
+  Future<void> writeCaptureConditions(
+    String id, {
+    required bool fieldRecorderActive,
+  }) => _newJson(_conditionsPath(id), {
+    'session_id': id,
+    'traffic_light_field_recorder_active_at_start': fieldRecorderActive,
+  });
+
+  /// Lo que registró [writeCaptureConditions]; null en capturas anteriores.
+  Future<Map<String, dynamic>?> captureConditions(String id) async {
+    final file = File(_conditionsPath(id));
+    if (!await file.exists()) return null;
+    final j = await _json(file.path);
+    if (j['session_id'] != id) {
+      throw const FormatException('Condiciones de otra sesión.');
+    }
+    return j;
+  }
+
   Future<ResearchCaptureIndex> index(String id) =>
       Isolate.run(() async => (await _verified(id)).$1);
 
@@ -415,12 +440,14 @@ class ResearchStore {
     required String segmentId,
     required int startUs,
     required int endUs,
+    SegmentOrigin origin = SegmentOrigin.manual,
   }) => _sidecar(
     () => _createSegment(
       sessionId: sessionId,
       segmentId: segmentId,
       startUs: startUs,
       endUs: endUs,
+      origin: origin,
     ),
   );
   Future<ResearchSegment> _createSegment({
@@ -428,6 +455,7 @@ class ResearchStore {
     required String segmentId,
     required int startUs,
     required int endUs,
+    required SegmentOrigin origin,
   }) async {
     final capture = await index(sessionId);
     if (startUs < capture.startedUs ||
@@ -451,6 +479,7 @@ class ResearchStore {
       lastRecordId: selected.last.id,
       recordCount: selected.length,
       captureSha256: capture.sha256,
+      origin: origin,
     );
     if ((await segments(
       sessionId,

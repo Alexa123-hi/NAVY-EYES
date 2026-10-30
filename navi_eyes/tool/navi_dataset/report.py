@@ -72,10 +72,28 @@ def agreement_summary(exports):
     return summary
 
 
+def capture_rate(export) -> dict:
+    """Frecuencia real de captura de una sesión (la app muestrea a 1 Hz)."""
+    times = [r["decision_relative_us"] for r in export.records]
+    gaps = sorted((b - a) / 1000 for a, b in zip(times, times[1:]))
+    duration_s = export.manifest["session_duration_us"] / 1e6
+
+    def pct(q):
+        return gaps[min(len(gaps) - 1, int(q * len(gaps)))] if gaps else None
+
+    return {
+        "records": len(times),
+        "duration_s": duration_s,
+        "records_per_second": len(times) / duration_s if duration_s else None,
+        "interval_ms": {"median": pct(0.5), "p95": pct(0.95), "max": gaps[-1] if gaps else None},
+    }
+
+
 def quality_report(exports, groups=None, rows=None) -> dict:
     """[rows] son las filas entrenables ya construidas (si las hay)."""
     decisions = {e.pseudonym: resolve_export(e) for e in exports}
     segment_status = Counter({s: 0 for s in SEGMENT_STATUSES})
+    origins = Counter()
     heads = Counter({"FINAL": 0, "PENDING": 0, "EXCLUDED": 0})
     revisions = Counter({"FINAL": 0, "PENDING": 0, "EXCLUDED": 0})
     per_scenario = Counter()
@@ -88,6 +106,7 @@ def quality_report(exports, groups=None, rows=None) -> dict:
             revisions[a["status"]] += 1
         for s, d in zip(export.segments, decisions[export.pseudonym]):
             segment_status[d.status] += 1
+            origins[s.get("segment_origin") or "not_recorded"] += 1
             per_scenario[export.session.get("scenario_id")] += 1
             records_per_segment.append(s["record_count"])
             in_segment += s["record_count"]
@@ -145,6 +164,8 @@ def quality_report(exports, groups=None, rows=None) -> dict:
         "evidence_consulted_current_final": dict(consulted),
         "ignored_non_final_heads": ignored,
         "segment_status": dict(segment_status),
+        "segment_origin": dict(sorted(origins.items())),
+        "capture_rate": {e.pseudonym: capture_rate(e) for e in exports},
         "targets_by_method": {
             "exact_agreement": segment_status["EXACT_AGREEMENT"],
             "mean_agreement": segment_status["MEAN_AGREEMENT"],
