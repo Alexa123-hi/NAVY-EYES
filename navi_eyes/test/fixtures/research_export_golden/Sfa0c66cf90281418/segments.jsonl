@@ -1,0 +1,3 @@
+{"end_relative_us_exclusive":1000000,"first_record_id":"r000001","last_record_id":"r000001","record_count":1,"segment_id":"G8887e0eeba79","start_relative_us":0}
+{"end_relative_us_exclusive":3000000,"first_record_id":"r000002","last_record_id":"r000003","record_count":2,"segment_id":"G32c74e0858f7","start_relative_us":1000000}
+{"end_relative_us_exclusive":4500000,"first_record_id":"r000004","last_record_id":"r000004","record_count":1,"segment_id":"G34406cbd1535","start_relative_us":3000000}

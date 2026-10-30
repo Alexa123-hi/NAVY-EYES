@@ -289,6 +289,28 @@ void main() {
       expect(alert?.message, 'Cuidado, armario al frente.');
     });
 
+    test('pared a pocos pasos (aún con suelo delante): aviso P1 antes del '
+        'choque', () {
+      final perception = MobilityPerception();
+      final manager = HazardAlertManager();
+      // Pared en la parte de arriba y suelo en el 30 % de abajo.
+      SegmentationObservation wallAhead(int ms) => segmentationObservation(
+        labels: labelsWith(
+          base: _label('wall'),
+          region: const Rect.fromLTRB(0, 0.7, 1, 1),
+          label: _label('floor'),
+        ),
+        timestamp: at(ms),
+      );
+      _alert(manager, _snapshot(perception, 0, segmentation: wallAhead(0)));
+      final alert = _alert(
+        manager,
+        _snapshot(perception, 2000, segmentation: wallAhead(2000)),
+      );
+      expect(alert?.message, 'Atención, pared al frente, a pocos pasos.');
+      expect(alert?.level, HazardAlertLevel.high);
+    });
+
     test('una sola observación no basta', () {
       final perception = MobilityPerception();
       final manager = HazardAlertManager();

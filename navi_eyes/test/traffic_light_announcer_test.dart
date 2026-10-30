@@ -154,6 +154,90 @@ void main() {
     });
   });
 
+  group('peatonal primero; sin él, el de carros desde quien camina', () {
+    test('con un peatonal encendido no se menciona el de carros', () {
+      // El de carros es mucho más grande y está al frente; el peatonal, a un
+      // lado y pequeño: igual manda el peatonal.
+      final cars = _light(
+        TrafficLightState.green,
+        box: const Rect.fromLTRB(0.3, 0.05, 0.7, 0.5),
+      );
+      final walk = _light(
+        TrafficLightState.red,
+        box: const Rect.fromLTRB(0.05, 0.3, 0.1, 0.4),
+        pedestrian: true,
+      );
+      expect(mainTrafficLight([cars, walk]), same(walk));
+      final a = TrafficLightAnnouncer()
+        ..observe([cars, walk], at(0))
+        ..observe([cars, walk], at(450));
+      final announcement = a.take(at(450))!;
+      expect(announcement.conflict, isFalse, reason: 'distinto tipo');
+      expect(announcement.message, startsWith('Semáforo peatonal en rojo'));
+      expect(announcement.message, isNot(contains('carros que')));
+      expect(announcement.message, isNot(contains(noPedestrianLight)));
+    });
+
+    test('peatonal apagado: se lee el de carros que tiene de frente', () {
+      final cars = _light(TrafficLightState.red);
+      final unlit = _light(
+        TrafficLightState.off,
+        box: const Rect.fromLTRB(0.45, 0.35, 0.55, 0.5),
+        pedestrian: true,
+      );
+      expect(mainTrafficLight([cars, unlit]), same(cars));
+    });
+
+    test('de carros al frente en verde: cruzar con el tráfico paralelo', () {
+      final message = trafficLightMessage(
+        TrafficLightState.green,
+        HorizontalPosition.center,
+      );
+      expect(message, startsWith(noPedestrianLight));
+      expect(message, contains('en tu misma dirección avanzan'));
+      expect(message, contains('mucha precaución'));
+    });
+
+    test('de carros al frente en rojo o amarillo: esperar', () {
+      final red = trafficLightMessage(
+        TrafficLightState.red,
+        HorizontalPosition.center,
+      );
+      expect(red, contains('pueden estar pasando'));
+      expect(red, contains('no cruces'));
+      expect(
+        trafficLightMessage(
+          TrafficLightState.yellow,
+          HorizontalPosition.center,
+        ),
+        contains('espera'),
+      );
+    });
+
+    test('de carros a un lado: solo el color, sin decir si cruzar', () {
+      for (final state in [TrafficLightState.red, TrafficLightState.green]) {
+        for (final side in [
+          HorizontalPosition.left,
+          HorizontalPosition.right,
+        ]) {
+          final message = trafficLightMessage(state, side);
+          expect(message, contains('No sé a qué calle corresponde'));
+          expect(message, isNot(contains('cruces')));
+          expect(message, isNot(contains('turno')));
+          expect(message, isNot(contains('Si vas a cruzar')));
+        }
+      }
+    });
+
+    test('un semáforo sin luz a la vista se dice como tal', () {
+      expect(
+        trafficLightStatusMessage(null, unlitSeen: true),
+        unlitTrafficLightMessage,
+      );
+      expect(trafficLightStatusMessage(null), contains('No veo un semáforo'));
+    });
+  });
+
   group('seguridad y robustez', () {
     test('rojo y verde a la vez en la misma zona: pide esperar', () {
       final carros = _light(TrafficLightState.green);

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../models/location_observation.dart';
 import '../models/navigation_route.dart';
 import '../screens/camera_preview_screen.dart';
 import '../screens/environment_screen.dart';
 import '../services/location/location_service.dart';
+import '../services/location/location_service_activator.dart';
+import '../services/location/location_settings_service.dart';
 import '../services/ocr/text_reader.dart';
 import '../services/perception/perception_host.dart';
 import '../services/voice/voice_assistant.dart';
@@ -24,7 +27,16 @@ class AppVoiceCommands implements VoiceCommandHandler {
     this.perception,
     this.theme,
     Brightness Function()? platformBrightness,
-  }) : _platformBrightness =
+    LocationServiceActivator locationActivator =
+        const GeolocatorLocationServiceActivator(),
+    Future<bool> Function()? locationServiceEnabled,
+    LocationSettingsService locationSettings =
+        const GeolocatorLocationSettingsService(),
+  }) : _locationActivator = locationActivator,
+       _locationServiceEnabled =
+           locationServiceEnabled ?? Geolocator.isLocationServiceEnabled,
+       _locationSettings = locationSettings,
+       _platformBrightness =
            platformBrightness ??
            (() =>
                WidgetsBinding.instance.platformDispatcher.platformBrightness),
@@ -52,6 +64,11 @@ class AppVoiceCommands implements VoiceCommandHandler {
   final NavigatorState? Function() navigator;
   final Future<LocationObservation> Function() _currentLocation;
   final OpenMeteoWeatherService _weather;
+
+  /// El aviso oficial de Android «¿Activar la ubicación?» (con el permiso).
+  final LocationServiceActivator _locationActivator;
+  final Future<bool> Function() _locationServiceEnabled;
+  final LocationSettingsService _locationSettings;
 
   @override
   String get voiceScreenName => 'Ethan';
@@ -101,9 +118,17 @@ class AppVoiceCommands implements VoiceCommandHandler {
       // abre también: ubica a la persona, la muestra en el mapa y dice la
       // dirección.
       case VoiceIntent.navigateTo || VoiceIntent.whereAmI:
+        // Sin ubicación no hay ruta ni dirección: primero se ofrece activarla.
+        if (!await _ensureLocation()) return true;
         _open(
           EnvironmentScreen(openDestination: true, destinationCommand: command),
         );
+      case VoiceIntent.enableLocation:
+        if (await _locationOn()) {
+          await voice.say('La ubicación ya está activada.');
+        } else {
+          await _ensureLocation();
+        }
       case VoiceIntent.openNavigation:
         _open(const EnvironmentScreen(openDestination: true));
       case VoiceIntent.weather:
@@ -135,6 +160,62 @@ class AppVoiceCommands implements VoiceCommandHandler {
         return false;
     }
     return true;
+  }
+
+  Future<bool> _locationOn() async {
+    try {
+      return await _locationServiceEnabled();
+    } on Object {
+      // Sin forma de saberlo (p. ej. en pruebas): se sigue como antes.
+      return true;
+    }
+  }
+
+  /// Si la ubicación está apagada, abre el aviso de Android para activarla y
+  /// lo explica en voz. `true` si quedó activada (o ya lo estaba).
+  Future<bool> _ensureLocation() async {
+    if (await _locationOn()) return true;
+    final turn = voice.turn;
+    await voice.say(
+      'La ubicación está apagada. Te abro el aviso para activarla: toca '
+      'Aceptar.',
+      turn: turn,
+    );
+    LocationServiceActivation outcome;
+    try {
+      outcome = await _locationActivator.requestActivation();
+    } on Object {
+      outcome = LocationServiceActivation.notEnabled;
+    }
+    switch (outcome) {
+      case LocationServiceActivation.enabled:
+        await voice.say('Ubicación activada.', turn: turn);
+        return true;
+      case LocationServiceActivation.notEnabled:
+        await voice.say(
+          'No se activó la ubicación. Sin ella no puedo guiarte ni decirte '
+          'dónde estás. Cuando quieras, dime: activa la ubicación.',
+          turn: turn,
+        );
+      case LocationServiceActivation.permissionDenied:
+        await voice.say(
+          'Necesito el permiso de ubicación. Cuando Android te lo pregunte, '
+          'elige permitir.',
+          turn: turn,
+        );
+      case LocationServiceActivation.permissionDeniedForever:
+        await voice.say(
+          'El permiso de ubicación está bloqueado. Te abro los ajustes de '
+          'NAVI-EYES para que lo permitas.',
+          turn: turn,
+        );
+        try {
+          await _locationSettings.openAppSettings();
+        } on Object {
+          /* Sin ajustes: ya se explicó en voz. */
+        }
+    }
+    return false;
   }
 
   /// Cambia el tema (en cualquier pantalla) y lo confirma.

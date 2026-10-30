@@ -267,10 +267,16 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
     const [],
   );
 
+  /// Lo que se marca sobre la cámara: solo lo que importa para moverse
+  /// ([isMobilityRelevant]), lo mismo que Ethan dice por su cuenta. En el modo
+  /// investigación se marca todo.
   List<DetectedObject> _visibleFor(SceneState scene) =>
       widget.fusionTrace != null || widget.hazardTrace != null
       ? scene.objects
-      : visibleDetections(scene);
+      : [
+          for (final object in visibleDetections(scene))
+            if (isMobilityRelevant(object.label)) object,
+        ];
   final ValueNotifier<MobilitySnapshot?> _mobilitySnapshot = ValueNotifier(
     null,
   );
@@ -531,7 +537,9 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
               ConstrainedBox(
                 constraints: BoxConstraints(
                   // La cámara conserva la prioridad visual.
-                  maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+                  maxHeight:
+                      MediaQuery.sizeOf(context).height *
+                      panelMaxHeightFraction,
                 ),
                 child: _EnvironmentPanel(
                   resultListenable: _detectionResult,
@@ -736,6 +744,7 @@ String trafficLightQueryMessage(SceneState scene, DateTime now) {
   return trafficLightStatusMessage(
     scene.trafficLight,
     conflict: scene.trafficLightConflict,
+    unlitSeen: scene.objects.any((o) => o.label == 'traffic light'),
   );
 }
 
@@ -785,10 +794,29 @@ String _zoneName(HorizontalPosition zone) => switch (zone) {
 String _capitalized(String text) =>
     text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
-/// Margen inferior de los paneles: el panel de Ethan aparece encima mientras
-/// habla o escucha; así lo último (p. ej. «Detener navegación») se puede
-/// subir por encima de él y nunca queda tapado.
-const _panelBottomPadding = 16 + VoicePanel.overlap;
+/// Panel de abajo con el alto del panel de Ethan reservado debajo, fuera del
+/// desplazamiento: Ethan aparece encima mientras habla o escucha y antes
+/// tapaba lo último (p. ej. «Mapa para acompañantes»).
+class _AboveVoicePanel extends StatelessWidget {
+  const _AboveVoicePanel({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Flexible(child: child),
+      const SizedBox(height: VoicePanel.overlap),
+    ],
+  );
+}
+
+/// Alto máximo del panel de abajo (fracción de la pantalla); el resto es la
+/// cámara. Era 0,42: en la prueba la vista de la cámara quedaba corta. El
+/// panel se desplaza si su contenido no cabe.
+const panelMaxHeightFraction = 0.32;
 
 /// Sin cámara (sin permiso, sin cámara o con error): el mensaje de siempre
 /// y, si la hay, la ruta y sus acciones, que siguen funcionando.
@@ -820,24 +848,27 @@ class _WithoutCamera extends StatelessWidget {
       if (actions.isNotEmpty || header != null)
         ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+            maxHeight:
+                MediaQuery.sizeOf(context).height * panelMaxHeightFraction,
           ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, _panelBottomPadding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ?header,
-                if (note case final text?) ...[
-                  StatusLine(
-                    tone: StatusTone.warning,
-                    text: text,
-                    liveRegion: false,
-                  ),
-                  const SizedBox(height: 12),
+          child: _AboveVoicePanel(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ?header,
+                  if (note case final text?) ...[
+                    StatusLine(
+                      tone: StatusTone.warning,
+                      text: text,
+                      liveRegion: false,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  ...actions,
                 ],
-                ...actions,
-              ],
+              ),
             ),
           ),
         ),
@@ -973,104 +1004,109 @@ class _EnvironmentPanel extends StatelessWidget {
         color: scheme.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, _panelBottomPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: ExcludeSemantics(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: scheme.outlineVariant,
-                    borderRadius: BorderRadius.circular(2),
+      child: _AboveVoicePanel(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: ExcludeSemantics(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: scheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            ?header,
-            Semantics(
-              header: true,
-              child: Text('Resumen del entorno', style: textTheme.titleMedium),
-            ),
-            const SizedBox(height: 8),
-            if (detectionError != null) ...[
-              const StateMessageCard(
-                tone: StatusTone.warning,
-                title: 'Reconocimiento no disponible',
-                message:
-                    'No se pudo analizar la imagen en este momento. La cámara '
-                    'sigue activa; vuelve a abrir Explorar entorno para '
-                    'intentarlo de nuevo.',
-              ),
-              const SizedBox(height: 12),
-            ],
-            ValueListenableBuilder<DetectionResult?>(
-              valueListenable: resultListenable,
-              builder: (context, result, _) => result == null
-                  ? const StatusLine(
-                      tone: StatusTone.loading,
-                      text: 'Preparando reconocimiento…',
-                    )
-                  : _ZoneCards(objects: result.objects),
-            ),
-            const SizedBox(height: 12),
-            if (lastAlert case final alert? when alertsEnabled) ...[
-              StateMessageCard(
-                tone: StatusTone.warning,
-                title: 'Último aviso',
-                message: alert,
-              ),
-              const SizedBox(height: 12),
-            ],
-            PrimaryActionButton(
-              label: 'Describir entorno',
-              icon: Icons.visibility_outlined,
-              onPressed: onDescribe,
-            ),
-            const SizedBox(height: 8),
-            if (lastDescription case final description?)
+              const SizedBox(height: 10),
+              ?header,
               Semantics(
-                liveRegion: true,
+                header: true,
                 child: Text(
-                  description,
-                  textAlign: TextAlign.center,
-                  style: textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              )
-            else
-              Text(
-                'El resumen se lee en voz alta. También puedes decir: qué hay frente a mí.',
-                textAlign: TextAlign.center,
-                style: textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+                  'Resumen del entorno',
+                  style: textTheme.titleMedium,
                 ),
               ),
-            if (extraActions.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              if (detectionError != null) ...[
+                const StateMessageCard(
+                  tone: StatusTone.warning,
+                  title: 'Reconocimiento no disponible',
+                  message:
+                      'No se pudo analizar la imagen en este momento. La cámara '
+                      'sigue activa; vuelve a abrir Explorar entorno para '
+                      'intentarlo de nuevo.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              ValueListenableBuilder<DetectionResult?>(
+                valueListenable: resultListenable,
+                builder: (context, result, _) => result == null
+                    ? const StatusLine(
+                        tone: StatusTone.loading,
+                        text: 'Preparando reconocimiento…',
+                      )
+                    : _ZoneCards(objects: result.objects),
+              ),
               const SizedBox(height: 12),
-              ...extraActions,
-              const SizedBox(height: 12),
+              if (lastAlert case final alert? when alertsEnabled) ...[
+                StateMessageCard(
+                  tone: StatusTone.warning,
+                  title: 'Último aviso',
+                  message: alert,
+                ),
+                const SizedBox(height: 12),
+              ],
+              PrimaryActionButton(
+                label: 'Describir entorno',
+                icon: Icons.visibility_outlined,
+                onPressed: onDescribe,
+              ),
+              const SizedBox(height: 8),
+              if (lastDescription case final description?)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    description,
+                    textAlign: TextAlign.center,
+                    style: textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                )
+              else
+                Text(
+                  'El resumen se lee en voz alta. También puedes decir: qué hay frente a mí.',
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              if (extraActions.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                ...extraActions,
+                const SizedBox(height: 12),
+              ],
+              const SizedBox(height: 4),
+              SecondaryActionButton(
+                label: alertsEnabled
+                    ? 'Avisos y descripción automática activados. Tocar para '
+                          'silenciar'
+                    : 'Avisos y descripción automática silenciados. Tocar para '
+                          'activar',
+                icon: alertsEnabled
+                    ? Icons.notifications_active_outlined
+                    : Icons.notifications_off_outlined,
+                onPressed: onToggleAlerts,
+              ),
+              const SizedBox(height: 8),
+              TechnicalSection(children: technicalDetails),
             ],
-            const SizedBox(height: 4),
-            SecondaryActionButton(
-              label: alertsEnabled
-                  ? 'Avisos y descripción automática activados. Tocar para '
-                        'silenciar'
-                  : 'Avisos y descripción automática silenciados. Tocar para '
-                        'activar',
-              icon: alertsEnabled
-                  ? Icons.notifications_active_outlined
-                  : Icons.notifications_off_outlined,
-              onPressed: onToggleAlerts,
-            ),
-            const SizedBox(height: 8),
-            TechnicalSection(children: technicalDetails),
-          ],
+          ),
         ),
       ),
     );

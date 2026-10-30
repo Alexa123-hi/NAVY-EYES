@@ -2,6 +2,7 @@ import '../../models/depth_observation.dart';
 import '../../models/detected_object.dart';
 import '../../models/segmentation_observation.dart';
 import 'frame_exposure.dart';
+import 'ground_drop.dart';
 import 'object_proximity.dart';
 import 'object_tracker.dart';
 import 'scene_layout.dart';
@@ -34,6 +35,7 @@ class MobilitySnapshot {
       CorridorSemanticsStatus.unavailable,
     ),
     this.exposure,
+    this.groundDrop,
   });
 
   final int generation;
@@ -50,6 +52,10 @@ class MobilitySnapshot {
 
   /// Brillo y contraste del frame; null si no se pudo medir.
   final FrameExposure? exposure;
+
+  /// Posible hueco, bache o borde que baja en el piso de adelante (con la
+  /// profundidad); null si no se ve ninguno o no se pudo medir.
+  final GroundDrop? groundDrop;
 }
 
 /// Combina proximidad por objeto (F1), corredor (F2) y seguimiento (F3) sobre
@@ -62,11 +68,13 @@ class MobilityPerception {
     this.proximityEstimator = const ObjectProximityEstimator(),
     this.corridor = const WalkingCorridor(),
     ObjectTracker? tracker,
+    this.groundDrop = const GroundDropConfig(),
   }) : tracker = tracker ?? ObjectTracker();
 
   final ObjectProximityEstimator proximityEstimator;
   final WalkingCorridor corridor;
   final ObjectTracker tracker;
+  final GroundDropConfig groundDrop;
 
   MobilitySnapshot update({
     required List<DetectedObject> objects,
@@ -119,6 +127,7 @@ class MobilityPerception {
         maxAge: corridor.config.maxSegmentationAge,
       ),
       exposure: exposure,
+      groundDrop: detectGroundDrop(depth, now: timestamp, config: groundDrop),
     );
   }
 

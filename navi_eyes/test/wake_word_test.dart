@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navi_eyes/services/voice/clock_answers.dart';
 import 'package:navi_eyes/services/voice/listening_cue.dart';
 import 'package:navi_eyes/services/voice/recognizer_beep.dart';
 import 'package:navi_eyes/services/voice/speech_listener.dart';
@@ -188,14 +189,18 @@ void main() {
     });
 
     test('si lo están llamando, espera a que terminen de hablar', () async {
-      listener.partial('itan qué hora');
+      listener.partial('itan cuéntame');
       unawaited(voice.say('Aviso de prueba.'));
       await _settle();
       expect(output.said, isEmpty);
-      brain.next = const VoiceCommand(VoiceIntent.chat, '', reply: 'Las diez.');
-      listener.hear('itan qué hora es');
+      brain.next = const VoiceCommand(
+        VoiceIntent.chat,
+        '',
+        reply: 'Un chiste.',
+      );
+      listener.hear('itan cuéntame un chiste');
       await _until(() => output.said.length == 2);
-      expect(output.said, ['Las diez.', 'Aviso de prueba.']);
+      expect(output.said, ['Un chiste.', 'Aviso de prueba.']);
     });
 
     test('sesiones cortas con ruido se reabren sin esperar más', () async {
@@ -226,6 +231,91 @@ void main() {
     });
   });
 
+  group('la hora y la fecha, en el teléfono', () {
+    test('se entienden sin Gemini, también tras «Itan»', () {
+      for (final heard in [
+        '¿Qué hora es?',
+        'itan qué hora es',
+        'mejor dime una cosa, ¿qué hora es?',
+        'dime la hora',
+        '¿qué horas son?',
+      ]) {
+        expect(
+          parseVoiceCommand(heard).intent,
+          VoiceIntent.time,
+          reason: heard,
+        );
+      }
+      for (final heard in [
+        '¿Qué día es hoy?',
+        'qué fecha es',
+        'dime la fecha',
+      ]) {
+        expect(
+          parseVoiceCommand(heard).intent,
+          VoiceIntent.date,
+          reason: heard,
+        );
+      }
+      // Preguntar a qué hora abre algo no es pedir la hora.
+      expect(
+        parseVoiceCommand('¿a qué hora abre la biblioteca?').intent,
+        isNot(VoiceIntent.time),
+      );
+    });
+
+    test(
+      'responde al instante con el reloj, sin preguntarle a Gemini',
+      () async {
+        final brain = _Brain();
+        final output = _Output();
+        final voice = VoiceAssistant(
+          cloud: output,
+          system: output,
+          screenReader: _Output(),
+          listener: _Listener(),
+          brain: brain,
+          cue: _Cue(),
+          beepGuard: _Beep(),
+          screenReaderActive: () => false,
+          handsFree: false,
+          now: () => DateTime(2026, 10, 26, 15, 15),
+        );
+        addTearDown(voice.dispose);
+        await voice.handleHeard('¿Qué hora es?');
+        await voice.handleHeard('¿Qué día es hoy?');
+        expect(brain.heard, isEmpty, reason: 'no espera a Gemini');
+        expect(output.said, [
+          'Son las 3 y cuarto de la tarde.',
+          'Hoy es lunes 26 de octubre de 2026.',
+        ]);
+      },
+    );
+
+    test('cómo se dice la hora', () {
+      expect(
+        spokenTime(DateTime(2026, 1, 1, 1, 0)),
+        'Es la una en punto de la madrugada.',
+      );
+      expect(
+        spokenTime(DateTime(2026, 1, 1, 9, 30)),
+        'Son las 9 y media de la mañana.',
+      );
+      expect(
+        spokenTime(DateTime(2026, 1, 1, 12, 5)),
+        'Son las 12 y 5 del mediodía.',
+      );
+      expect(
+        spokenTime(DateTime(2026, 1, 1, 21, 42)),
+        'Son las 9 y 42 de la noche.',
+      );
+      expect(
+        spokenTime(DateTime(2026, 1, 1, 0, 10)),
+        'Son las 12 y 10 de la madrugada.',
+      );
+    });
+  });
+
   group('preguntas generales y órdenes locales', () {
     test('las preguntas generales no las atrapan las reglas', () async {
       final brain = _Brain();
@@ -244,11 +334,9 @@ void main() {
       const questions = [
         '¿Qué es la inteligencia artificial?',
         '¿Quién escribió Cien años de soledad?',
-        '¿Qué hora es?',
         'Explícamelo más fácil',
         'Cuéntame un chiste',
         '¿Cuánto es dos más dos?',
-        '¿Qué día es hoy?',
         'Hola, ¿cómo estás?',
         '¿Quién inventó el semáforo?',
         '¿Qué tan lejos está la luna?',

@@ -177,7 +177,7 @@ class _CompactBar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return Container(
-      padding: EdgeInsets.fromLTRB(12, 8, onStop == null ? 12 : 6, 8),
+      padding: EdgeInsets.fromLTRB(8, 4, onStop == null ? 8 : 2, 4),
       decoration: BoxDecoration(
         color: scheme.primary,
         borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
@@ -192,28 +192,36 @@ class _CompactBar extends StatelessWidget {
               excludeSemantics: true,
               child: Row(
                 children: [
-                  Icon(icon, size: 26, color: scheme.onPrimary),
-                  const SizedBox(width: 10),
+                  Icon(icon, size: 18, color: scheme.onPrimary),
+                  const SizedBox(width: 8),
+                  // Dos líneas: la indicación y, debajo, hacia dónde y cuánto
+                  // falta (la voz dice el resto).
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SectionOverline(overline, color: scheme.onPrimary),
                         Text(
                           title,
-                          maxLines: 2,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleMedium?.copyWith(
+                          style: textTheme.bodySmall?.copyWith(
                             color: scheme.onPrimary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
+                        // Cada dato en su línea, en letra pequeña y sin
+                        // cortarse: antes compartían una línea y un destino
+                        // largo («Universidad Cooperativa de Colombia») dejaba
+                        // la distancia en «…».
+                        SectionOverline(
+                          overline,
+                          color: scheme.onPrimary,
+                          small: true,
+                        ),
                         Text(
                           detail,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodySmall?.copyWith(
+                          style: textTheme.labelSmall?.copyWith(
                             color: scheme.onPrimary,
                           ),
                         ),
@@ -229,6 +237,8 @@ class _CompactBar extends StatelessWidget {
             IconButton.filledTonal(
               tooltip: 'Detener navegación',
               onPressed: stop,
+              iconSize: 18,
+              visualDensity: VisualDensity.compact,
               style: IconButton.styleFrom(
                 backgroundColor: scheme.onPrimary.withValues(alpha: 0.16),
                 foregroundColor: scheme.onPrimary,

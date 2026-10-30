@@ -200,6 +200,7 @@ FusionRecord record({
     'navigation': 'test-only',
   },
   collectionProtocolVersion: 'test-only',
+  extractorSha256: 'e' * 64,
 );
 
 void main() {

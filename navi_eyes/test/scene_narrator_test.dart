@@ -101,17 +101,71 @@ void main() {
     );
   });
 
-  test('incluye objetos pequeños (portátil) después de los grandes', () {
-    final text = _narrate(SceneNarrator(), [
+  test('en el trayecto no cuenta objetos pequeños (solo si se pregunta)', () {
+    final narrator = SceneNarrator();
+    final text = _narrate(narrator, [
       _object('laptop', _center, trackId: 1),
       _object('person', _center.shift(const Offset(0.01, 0)), trackId: 2),
       _object('cell phone', _right, trackId: 3),
     ], 0);
+    expect(text, 'Al frente: persona.');
+    // Solo objetos pequeños o que se cargan: no dice nada.
     expect(
-      text,
-      'Al frente: persona y computador portátil. A tu derecha: teléfono '
-      'celular.',
+      _narrate(SceneNarrator(), [
+        _object('cup', _center, trackId: 4),
+        _object('backpack', _right, trackId: 5),
+      ], 0),
+      isNull,
     );
+  });
+
+  test('P3 (muebles de interiores): solo en el camino y cerca', () {
+    // Lejos o a un lado: no se nombra.
+    expect(
+      _narrate(SceneNarrator(), [_object('bed', _center, trackId: 1)], 0),
+      isNull,
+    );
+    // En el camino y cerca: sí.
+    final inPath = MobilityObject(
+      track: _object('bed', _center, trackId: 2).track,
+      proximity: _object('bed', _center, proximity: 0.9).proximity,
+      corridor: const CorridorOverlap(
+        boxFraction: 1,
+        corridorFraction: 0.3,
+        contactInCorridor: true,
+      ),
+    );
+    expect(_narrate(SceneNarrator(), [inPath], 0), 'Al frente: cama cerca.');
+  });
+
+  test('lo que importa para moverse', () {
+    for (final label in [
+      'person',
+      'car',
+      'motorcycle',
+      'bus',
+      'bicycle',
+      'dog',
+      'traffic light',
+      'stop sign',
+      'chair',
+      'bench',
+      'fire hydrant',
+    ]) {
+      expect(isMobilityRelevant(label), isTrue, reason: label);
+    }
+    for (final label in [
+      'cup',
+      'bottle',
+      'laptop',
+      'cell phone',
+      'book',
+      'tv',
+      'backpack',
+      'handbag',
+    ]) {
+      expect(isMobilityRelevant(label), isFalse, reason: label);
+    }
   });
 
   test('con la escena vacía calla: nunca dice que el camino está libre', () {

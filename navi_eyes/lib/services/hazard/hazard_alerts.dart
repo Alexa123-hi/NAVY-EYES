@@ -25,7 +25,16 @@ class HazardAlertConfig {
     this.closeSurfaceMinimumFraction = 0.7,
     this.closeSurfaceMaximumFloor = 0.05,
     this.closeSurfaceCooldown = const Duration(seconds: 6),
+    this.groundDropCooldown = const Duration(seconds: 12),
+    this.wallAheadMinimumFraction = 0.5,
+    this.wallAheadMaximumFloor = 0.35,
+    this.wallAheadCooldown = const Duration(seconds: 10),
+    this.personAheadProximity = 0.45,
   });
+
+  /// Proximidad relativa desde la que una persona en el camino se avisa (P1)
+  /// aunque no se acerque. Sin calibrar: a ajustar en la calle.
+  final double personAheadProximity;
 
   /// El mismo objeto no se repite antes de este tiempo.
   final Duration trackCooldown;
@@ -60,7 +69,22 @@ class HazardAlertConfig {
   final double closeSurfaceMinimumFraction;
   final double closeSurfaceMaximumFloor;
   final Duration closeSurfaceCooldown;
+
+  /// Un hueco o desnivel no se repite antes de este tiempo (salvo si pasa a
+  /// estar muy cerca).
+  final Duration groundDropCooldown;
+
+  /// Pared, puerta o reja que ya ocupa media vista central con todavía algo
+  /// de suelo delante: está a pocos pasos. Se avisa (P1) antes del choque
+  /// inminente: en la prueba el aviso llegaba cuando ya casi se tocaba.
+  final double wallAheadMinimumFraction;
+  final double wallAheadMaximumFloor;
+  final Duration wallAheadCooldown;
 }
+
+/// Estructuras que YOLO no ve y que SegFormer no avisa como obstáculo: para
+/// ellas hay un aviso de «a pocos pasos» antes del choque inminente.
+const wallAheadClasses = {'wall', 'door', 'fence'};
 
 /// Superficies grandes que, si llenan la vista, indican choque inminente.
 const closeSurfaceClasses = {
@@ -97,18 +121,46 @@ enum HazardAlertKind {
   /// Pared o mueble que llena la vista: choque inminente.
   closeSurface,
 
+  /// P1: vehículo, bicicleta u obstáculo grande en el camino, cerca pero
+  /// todavía no un peligro inmediato.
+  approaching,
+
+  /// P1: señal de pare a la vista.
+  stopSign,
+
+  /// Hueco, bache o borde que baja en el piso (profundidad; experimental).
+  groundDrop,
+
   /// Color del semáforo y qué hacer (red de semáforos; ver
   /// TrafficLightAnnouncer). No lo produce [HazardAlertManager].
   trafficLight,
 }
 
+/// Qué tan urgente es un aviso.
+enum HazardAlertLevel {
+  /// P0: riesgo inmediato (justo al frente y muy cerca, bache o borde de
+  /// andén a los pies, cámara tapada). Interrumpe todo.
+  critical,
+
+  /// P1: hay que prepararse (vehículo cerca, obstáculo grande en el camino,
+  /// señal de pare, bache o borde de andén más adelante). Espera a que
+  /// termine lo que suena, pero no se descarta.
+  high,
+}
+
 /// Frase lista para que Ethan la diga.
 class HazardAlert {
-  const HazardAlert({required this.kind, required this.message, this.trackId});
+  const HazardAlert({
+    required this.kind,
+    required this.message,
+    this.trackId,
+    this.level = HazardAlertLevel.critical,
+  });
 
   final HazardAlertKind kind;
   final String message;
   final int? trackId;
+  final HazardAlertLevel level;
 }
 
 /// Decide cuándo avisar, en voz, de un peligro cercano en el camino.
@@ -126,6 +178,11 @@ class HazardAlertManager {
 
   final HazardAlertConfig config;
   final Map<int, DateTime> _trackAlerts = {};
+
+  /// Avisos P1 por objeto: aparte de los P0, para que un objeto que pasa de
+  /// «cerca» a «peligro» se avise otra vez enseguida.
+  final Map<int, DateTime> _trackHighAlerts = {};
+  DateTime? _lastHighAlert;
   final Map<String, DateTime> _environmentAlerts = {};
 
   /// Si el último aviso de cada clave fue «muy cerca».
@@ -135,12 +192,16 @@ class HazardAlertManager {
   DateTime? _lastAlert;
   DateTime? _lastObservation;
   DateTime? _lastLayoutObservation;
+  DateTime? _lastDepthObservation;
   DateTime? _blockedSince;
   DateTime? _lastBlockedAlert;
 
   /// Olvida el historial (pausa, cambio de sesión de cámara).
   void reset() {
     _trackAlerts.clear();
+    _trackHighAlerts.clear();
+    _objectsSeen.clear();
+    _lastHighAlert = null;
     _environmentAlerts.clear();
     _alertedNear.clear();
     _streaks.clear();
@@ -148,6 +209,7 @@ class HazardAlertManager {
     _lastAlert = null;
     _lastObservation = null;
     _lastLayoutObservation = null;
+    _lastDepthObservation = null;
     _blockedSince = null;
     _lastBlockedAlert = null;
   }
@@ -180,7 +242,9 @@ class HazardAlertManager {
   void _updateLayout(SceneLayout layout) {
     final observedAt = layout.observedAt;
     if (!layout.isValid || observedAt == null) {
-      _streaks.removeWhere((key, _) => key.startsWith('close:'));
+      _streaks.removeWhere(
+        (key, _) => key.startsWith('close:') || key.startsWith('wall:'),
+      );
       _lastLayoutObservation = null;
       return;
     }
@@ -203,6 +267,20 @@ class HazardAlertManager {
       _streaks[key] = (_streaks[key] ?? 0) + 1;
       _near[key] = true;
     }
+    // Más lejos: la pared ya ocupa media vista y queda poco suelo delante.
+    final wall = layout.dominantOf(center, wallAheadClasses);
+    final aheadKey =
+        key == null &&
+            wall != null &&
+            wall.fraction >= config.wallAheadMinimumFraction &&
+            floor <= config.wallAheadMaximumFloor
+        ? 'wall:${wall.name}'
+        : null;
+    _streaks.removeWhere((k, _) => k.startsWith('wall:') && k != aheadKey);
+    if (aheadKey != null) {
+      _streaks[aheadKey] = (_streaks[aheadKey] ?? 0) + 1;
+      _near[aheadKey] = false;
+    }
   }
 
   HazardAlert? evaluate({
@@ -215,7 +293,11 @@ class HazardAlertManager {
     }
     _updateEnvironment(snapshot.corridor);
     _updateLayout(snapshot.layout);
+    _updateGroundDrop(snapshot);
     _trackAlerts.removeWhere(
+      (_, at) => now.difference(at) > config.trackCooldown * 4,
+    );
+    _trackHighAlerts.removeWhere(
       (_, at) => now.difference(at) > config.trackCooldown * 4,
     );
     final blocked = _blockedAlert(snapshot, now);
@@ -232,7 +314,9 @@ class HazardAlertManager {
     HazardAssessment? bestAssessment;
     for (var i = 0; i < assessments.length; i++) {
       final a = assessments[i];
-      if (a.status != HazardStatus.evaluated || a.level != HazardLevel.danger) {
+      if (a.status != HazardStatus.evaluated ||
+          a.level != HazardLevel.danger ||
+          !isMobilityRelevant(snapshot.objects[i].object.label)) {
         continue;
       }
       final previous = _trackAlerts[a.trackId];
@@ -247,6 +331,8 @@ class HazardAlertManager {
     }
     if (best != null) {
       _trackAlerts[bestAssessment!.trackId] = now;
+      // Ya avisado (P0): el aviso de «lo que aparece» no lo repite.
+      _objectsSeen[bestAssessment.trackId] = now;
       _lastAlert = now;
       return HazardAlert(
         kind: HazardAlertKind.object,
@@ -255,14 +341,159 @@ class HazardAlertManager {
       );
     }
 
-    return _readyEnvironmentAlert(now);
+    // P0 del entorno: escalón, bache, borde de andén, poste… a los pies.
+    final nearby = _readyEnvironmentAlert(now, onlyNear: true);
+    if (nearby != null) return nearby;
+
+    // P1: con su propia pausa, para no encadenar avisos.
+    final lastHigh = _lastHighAlert;
+    if (lastHigh != null && now.difference(lastHigh) < config.minimumGap) {
+      return null;
+    }
+    final high =
+        _highObjectAlert(snapshot, assessments, now) ??
+        _newObjectsAlert(snapshot, now) ??
+        _readyEnvironmentAlert(now);
+    if (high != null) _lastHighAlert = now;
+    return high;
   }
 
-  HazardAlert? _readyEnvironmentAlert(DateTime now, {bool onlyClose = false}) {
+  /// Objetos ya avisados (por su seguimiento) y cuándo se vieron por
+  /// última vez.
+  final Map<int, DateTime> _objectsSeen = {};
+
+  /// Un objeto que deja de verse más que esto, si vuelve, se avisa otra vez.
+  static const objectsForgetAfter = Duration(seconds: 10);
+
+  /// P1: cada persona, vehículo, bicicleta, animal u obstáculo grande (silla,
+  /// mesa, banca…) que aparece en el camino se avisa una vez, aunque la
+  /// profundidad todavía no diga a qué distancia está (llega cada ~2 s y en
+  /// la prueba se perdían avisos por eso). Sin distancia no se dice «cerca»:
+  /// solo que está ahí. Si se acerca mucho, avisa el P0 de siempre.
+  HazardAlert? _newObjectsAlert(MobilitySnapshot snapshot, DateTime now) {
+    _objectsSeen.removeWhere(
+      (_, seen) => now.difference(seen) > objectsForgetAfter,
+    );
+    final fresh = <MobilityObject>[];
+    for (final object in snapshot.objects) {
+      if (!announcesOnAppearance(object.object.label) ||
+          !object.track.confirmed) {
+        continue;
+      }
+      final id = object.track.trackId;
+      if (_objectsSeen.containsKey(id)) {
+        _objectsSeen[id] = now;
+        continue;
+      }
+      // En el camino (o al frente si no se sabe del corredor). Si aparece a
+      // un lado, se avisa cuando entre al camino.
+      final inPath =
+          object.corridor.contactInCorridor ??
+          object.object.horizontalPosition == HorizontalPosition.center;
+      if (inPath) fresh.add(object);
+    }
+    if (fresh.isEmpty) return null;
+    for (final object in fresh) {
+      _objectsSeen[object.track.trackId] = now;
+    }
+    final zones = [
+      for (final zone in const [
+        HorizontalPosition.center,
+        HorizontalPosition.left,
+        HorizontalPosition.right,
+      ])
+        if (fresh.any((o) => o.object.horizontalPosition == zone)) zone,
+    ];
+    // «persona», «2 personas», «silla y automóvil»: por tipo, en el orden en
+    // que aparecen.
+    final counts = <String, int>{};
+    for (final object in fresh) {
+      counts.update(object.object.label, (n) => n + 1, ifAbsent: () => 1);
+    }
+    final names = [
+      for (final MapEntry(key: label, value: n) in counts.entries)
+        n == 1 ? _singular(label) : '$n ${_plural(label)}',
+    ];
+    final what = names.length == 1
+        ? names.single
+        : '${names.sublist(0, names.length - 1).join(', ')} y ${names.last}';
+    return HazardAlert(
+      kind: HazardAlertKind.approaching,
+      message: 'Atención, $what ${zones.map(_whereOf).join(' y ')}.',
+      trackId: fresh.first.track.trackId,
+      level: HazardAlertLevel.high,
+    );
+  }
+
+  /// Una persona en el camino se avisa (P1) si está a pocos pasos o se
+  /// acerca; lejos no, o en una acera concurrida Ethan no pararía de hablar.
+  bool _personAhead(MobilityObject object) {
+    final proximity = object.proximity.proximity ?? 0;
+    final approaching =
+        object.track.proximityTrend.direction ==
+            TrendDirection.approachingEstimate ||
+        object.track.areaTrend.direction == TrendDirection.approachingEstimate;
+    return proximity >= config.personAheadProximity || approaching;
+  }
+
+  /// P1 de objetos: un vehículo o bicicleta, o un obstáculo grande de la
+  /// calle, cerca y en el camino (nivel «precaución»); o una señal de pare.
+  HazardAlert? _highObjectAlert(
+    MobilitySnapshot snapshot,
+    List<HazardAssessment> assessments,
+    DateTime now,
+  ) {
+    MobilityObject? best;
+    HazardAssessment? bestAssessment;
+    for (var i = 0; i < assessments.length; i++) {
+      final a = assessments[i];
+      final object = snapshot.objects[i];
+      final label = object.object.label;
+      if (a.status != HazardStatus.evaluated) continue;
+      final stopSign = label == 'stop sign';
+      if (!stopSign &&
+          (a.level != HazardLevel.caution ||
+              !isHighPriorityObject(label) ||
+              // Sin profundidad no se sabe si está cerca: nunca se avisa.
+              !object.proximity.isValid ||
+              (label == 'person' && !_personAhead(object)))) {
+        continue;
+      }
+      final previous = _trackHighAlerts[a.trackId] ?? _trackAlerts[a.trackId];
+      if (previous != null && now.difference(previous) < config.trackCooldown) {
+        continue;
+      }
+      if (bestAssessment == null ||
+          (a.score ?? 0) > (bestAssessment.score ?? 0)) {
+        best = object;
+        bestAssessment = a;
+      }
+    }
+    if (best == null) return null;
+    _trackHighAlerts[bestAssessment!.trackId] = now;
+    // Ya avisado: el aviso de «lo que aparece» no lo repite.
+    _objectsSeen[bestAssessment.trackId] = now;
+    final stopSign = best.object.label == 'stop sign';
+    return HazardAlert(
+      kind: stopSign ? HazardAlertKind.stopSign : HazardAlertKind.approaching,
+      message: stopSign
+          ? 'Señal de pare ${_whereOf(best.object.horizontalPosition)}.'
+          : approachingAlertMessage(best, snapshot.layout),
+      trackId: bestAssessment.trackId,
+      level: HazardAlertLevel.high,
+    );
+  }
+
+  HazardAlert? _readyEnvironmentAlert(
+    DateTime now, {
+    bool onlyClose = false,
+    bool onlyNear = false,
+  }) {
     for (final key in _priority(_streaks.keys)) {
       if (onlyClose != key.startsWith('close:')) continue;
       if (_streaks[key]! < config.environmentObservations) continue;
       final near = _near[key] ?? false;
+      if (onlyNear && !near) continue;
       final previous = _environmentAlerts[key];
       // Pasar de la banda media a la cercana es más urgente: se avisa otra
       // vez sin esperar el enfriamiento (a 1,2 m/s, 10 s son ~12 m).
@@ -274,7 +505,8 @@ class HazardAlertManager {
       }
       _environmentAlerts[key] = now;
       _alertedNear[key] = near;
-      _lastAlert = now;
+      // Lo de más adelante (P1) no retrasa un P0.
+      if (near || key.startsWith('close:')) _lastAlert = now;
       return _environmentAlert(key, near: near);
     }
     return null;
@@ -283,9 +515,11 @@ class HazardAlertManager {
   /// Una vez por observación SegFormer nueva: qué hay en el corredor cercano.
   void _updateEnvironment(CorridorSemantics corridor) {
     final observedAt = corridor.observedAt;
+    // El hueco o desnivel viene de la profundidad, no de SegFormer: su racha
+    // no se toca aquí.
     if (!corridor.isValid || observedAt == null || corridor.bands.isEmpty) {
-      _streaks.clear();
-      _near.clear();
+      _streaks.removeWhere((key, _) => key != 'drop');
+      _near.removeWhere((key, _) => key != 'drop');
       _lastObservation = null;
       return;
     }
@@ -316,20 +550,42 @@ class HazardAlertManager {
       }
     }
 
-    _streaks.removeWhere(
-      (key, _) => !key.startsWith('close:') && !present.containsKey(key),
-    );
-    _near.removeWhere(
-      (key, _) => !key.startsWith('close:') && !present.containsKey(key),
-    );
+    bool stale(String key) =>
+        !key.startsWith('close:') &&
+        !key.startsWith('wall:') &&
+        key != 'drop' &&
+        !present.containsKey(key);
+    _streaks.removeWhere((key, _) => stale(key));
+    _near.removeWhere((key, _) => stale(key));
     for (final entry in present.entries) {
       _streaks[entry.key] = (_streaks[entry.key] ?? 0) + 1;
       _near[entry.key] = entry.value;
     }
   }
 
+  /// Una vez por observación de profundidad nueva: ¿el piso se hunde
+  /// adelante? Con escaleras ya avisadas por SegFormer no se repite.
+  void _updateGroundDrop(MobilitySnapshot snapshot) {
+    final drop = snapshot.groundDrop;
+    final observedAt = drop?.observedAt;
+    if (drop == null || observedAt == null) {
+      // Sin hundimiento en esta observación: se reinicia la racha (si es la
+      // misma observación de antes, no hay nada nuevo que contar).
+      if (snapshot.groundDrop == null) {
+        _streaks.remove('drop');
+        _near.remove('drop');
+      }
+      return;
+    }
+    if (observedAt == _lastDepthObservation) return;
+    _lastDepthObservation = observedAt;
+    if (_streaks.containsKey('stairs')) return;
+    _streaks['drop'] = (_streaks['drop'] ?? 0) + 1;
+    _near['drop'] = drop.near;
+  }
+
   Iterable<String> _priority(Iterable<String> keys) {
-    int rank(String key) => key == 'stairs'
+    int rank(String key) => key == 'stairs' || key == 'drop'
         ? 0
         : key.startsWith('obstacle:')
         ? 1
@@ -339,24 +595,55 @@ class HazardAlertManager {
 
   Duration _cooldownOf(String key) => key == 'stairs'
       ? config.stairsCooldown
+      : key == 'drop'
+      ? config.groundDropCooldown
       : key == 'road'
       ? config.roadCooldown
       : key.startsWith('close:')
       ? config.closeSurfaceCooldown
+      : key.startsWith('wall:')
+      ? config.wallAheadCooldown
       : config.obstacleCooldown;
 
   HazardAlert _environmentAlert(String key, {required bool near}) {
+    final level = near || key.startsWith('close:')
+        ? HazardAlertLevel.critical
+        : HazardAlertLevel.high;
     final closeness = near ? ', muy cerca' : '';
     if (key == 'stairs') {
       return HazardAlert(
         kind: HazardAlertKind.stairs,
         message: 'Atención, posible escalón o escalera al frente$closeness.',
+        level: level,
+      );
+    }
+    if (key == 'drop') {
+      return HazardAlert(
+        kind: HazardAlertKind.groundDrop,
+        message: near
+            ? 'Cuidado, el piso parece hundirse o bajar justo al frente: '
+                  'posible bache o borde de andén. Tantea con el bastón.'
+            : 'Atención, más adelante posible bache, hueco o borde de andén. '
+                  'Tantea con el bastón.',
+        level: level,
       );
     }
     if (key == 'road') {
-      return const HazardAlert(
+      return HazardAlert(
         kind: HazardAlertKind.road,
-        message: 'Atención, calzada al frente. Puede haber un borde de andén.',
+        message: near
+            ? 'Cuidado, calzada justo al frente: puede haber un borde de '
+                  'andén. Detente y tantea con el bastón.'
+            : 'Atención, más adelante se acaba el andén y empieza la calzada.',
+        level: level,
+      );
+    }
+    if (key.startsWith('wall:')) {
+      final name = spanishSegmentationLabel(key.substring('wall:'.length));
+      return HazardAlert(
+        kind: HazardAlertKind.closeSurface,
+        message: 'Atención, $name al frente, a pocos pasos.',
+        level: HazardAlertLevel.high,
       );
     }
     if (key.startsWith('close:')) {
@@ -370,8 +657,34 @@ class HazardAlertManager {
     return HazardAlert(
       kind: HazardAlertKind.obstacle,
       message: 'Cuidado, $name al frente$closeness.',
+      level: level,
     );
   }
+}
+
+String _whereOf(HorizontalPosition position) => switch (position) {
+  HorizontalPosition.left => 'a tu izquierda',
+  HorizontalPosition.center => 'al frente',
+  HorizontalPosition.right => 'a tu derecha',
+};
+
+/// P1: «Atención, moto al frente.» / «Atención, carro acercándose a tu
+/// derecha.» Más suave que [objectAlertMessage] (P0).
+String approachingAlertMessage(
+  MobilityObject object, [
+  SceneLayout layout = const SceneLayout.invalid(
+    CorridorSemanticsStatus.unavailable,
+  ),
+]) {
+  final name = spokenObjectName(object.object, layout);
+  final where = _whereOf(object.object.horizontalPosition);
+  final approaching =
+      object.track.proximityTrend.direction ==
+          TrendDirection.approachingEstimate ||
+      object.track.areaTrend.direction == TrendDirection.approachingEstimate;
+  return approaching
+      ? 'Atención, $name acercándose $where.'
+      : 'Atención, $name $where.';
 }
 
 /// «Cuidado, persona al frente, muy cerca.» Sin metros: la proximidad es
@@ -400,4 +713,21 @@ String objectAlertMessage(
   return approaching
       ? 'Cuidado, $name acercándose $where.'
       : 'Cuidado, $name $where, $distance.';
+}
+
+/// Nombre en minúscula de un objeto («persona», «automóvil»).
+String _singular(String label) => spanishLabel(label).toLowerCase();
+
+/// Plural de la primera palabra: «sillas», «automóviles», «mesas de comedor».
+String _plural(String label) {
+  final words = _singular(label).split(' ');
+  final word = words.first;
+  words[0] = word.endsWith('ión')
+      ? '${word.substring(0, word.length - 3)}iones'
+      : word.endsWith('ús')
+      ? '${word.substring(0, word.length - 2)}uses'
+      : RegExp(r'[aeiouáéó]$').hasMatch(word)
+      ? '${word}s'
+      : '${word}es';
+  return words.join(' ');
 }

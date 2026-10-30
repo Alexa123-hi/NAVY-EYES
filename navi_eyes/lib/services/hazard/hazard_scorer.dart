@@ -73,6 +73,69 @@ const defaultHazardGroupWeights = <HazardClassGroup, double>{
   HazardClassGroup.smallObject: 0.15,
 };
 
+/// Lo que importa para moverse: vehículos, bicicletas, personas, animales,
+/// semáforos y señales, y obstáculos grandes. Es lo único que Ethan dice por
+/// su cuenta (avisos y narración) y lo único que se marca sobre la cámara,
+/// para no saturar en el trayecto. Lo demás (objetos pequeños o que se
+/// cargan: una taza, un portátil, una mochila) se sigue detectando y se dice
+/// solo si la persona pregunta («¿qué hay en frente?», «¿hay una botella?»).
+bool isMobilityRelevant(String label) {
+  final group = defaultHazardClassGroups[label];
+  return group != null &&
+      group != HazardClassGroup.carried &&
+      group != HazardClassGroup.smallObject &&
+      !notInColombianStreets.contains(label);
+}
+
+/// Clases de YOLO que no aparecen en una calle colombiana: si el modelo
+/// confunde algo con ellas, Ethan no lo dice solo (sí si se pregunta).
+const notInColombianStreets = {
+  'skis',
+  'snowboard',
+  'boat',
+  'elephant',
+  'bear',
+  'zebra',
+  'giraffe',
+};
+
+/// P3: muebles de interiores. Solo se narran si están en el camino y cerca;
+/// si no, solo cuando la persona pregunta.
+const indoorObjects = {
+  'bed',
+  'toilet',
+  'refrigerator',
+  'oven',
+  'sink',
+  'couch',
+};
+
+/// P1: lo que se avisa en cuanto está cerca y en el camino, aunque todavía no
+/// sea un peligro inmediato: personas, vehículos, bicicletas y obstáculos
+/// grandes de la calle o de la casa (no los de [indoorObjects]). Las
+/// personas iban solo en la narración, que se descarta si Ethan está
+/// hablando: en la prueba no avisaba de quien tenía al frente.
+bool isHighPriorityObject(String label) {
+  if (!isMobilityRelevant(label) || indoorObjects.contains(label)) {
+    return false;
+  }
+  return switch (defaultHazardClassGroups[label]) {
+    HazardClassGroup.person ||
+    HazardClassGroup.motorVehicle ||
+    HazardClassGroup.microMobility ||
+    HazardClassGroup.largeObstacle => true,
+    _ => false,
+  };
+}
+
+/// Lo que se avisa en cuanto aparece en el camino (una vez por objeto):
+/// personas, vehículos, bicicletas, obstáculos grandes ([isHighPriorityObject])
+/// y animales. No los muebles de interiores ni lo pequeño.
+bool announcesOnAppearance(String label) =>
+    isHighPriorityObject(label) ||
+    (isMobilityRelevant(label) &&
+        defaultHazardClassGroups[label] == HazardClassGroup.animal);
+
 /// Todas las etiquetas COCO que el filtro no descarta (KEEP y PENDING).
 const defaultHazardClassGroups = <String, HazardClassGroup>{
   'car': HazardClassGroup.motorVehicle,

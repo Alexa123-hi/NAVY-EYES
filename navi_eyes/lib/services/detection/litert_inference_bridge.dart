@@ -76,7 +76,12 @@ class LiteRtInferenceBridge implements YoloInferenceBridge {
       if (response == null) {
         throw StateError('LiteRT no devolvió resultado.');
       }
-      final output = decodeYoloOutput(response['output']);
+      final output = response.containsKey('candidateIndices')
+          ? expandSparseYoloOutput(
+              response['candidateIndices'],
+              response['candidateValues'],
+            )
+          : decodeYoloOutput(response['output']);
       final nativeReceived = _intValue(
         response['nativeReceivedEpochMicros'],
         'nativeReceivedEpochMicros',
@@ -166,6 +171,39 @@ Float32List decodeYoloOutput(Object? value) {
     );
   }
   return value;
+}
+
+/// Candidatos de YOLO que Android consideró posibles (algún puntaje de clase
+/// ≥ 0,25) → la salida completa [1, 84, 8400], con ceros en los demás. Con
+/// ceros nunca superan un umbral, así que el decodificador da las mismas
+/// detecciones que con la salida completa, sin mandar 2,8 MB por cuadro.
+@visibleForTesting
+Float32List expandSparseYoloOutput(Object? indices, Object? values) {
+  if (indices is! Int32List || values is! Float32List) {
+    throw StateError('LiteRT devolvió candidatos con un formato inválido.');
+  }
+  const channels = 84, candidates = 8400;
+  if (values.length != indices.length * channels) {
+    throw StateError(
+      'Candidatos YOLO inválidos: ${indices.length} índices y '
+      '${values.length} valores.',
+    );
+  }
+  final output = Float32List(yoloOutputElementCount);
+  for (var j = 0; j < indices.length; j++) {
+    final candidate = indices[j];
+    if (candidate < 0 || candidate >= candidates) {
+      throw StateError('Índice de candidato YOLO fuera de rango: $candidate.');
+    }
+    for (var channel = 0; channel < channels; channel++) {
+      final value = values[j * channels + channel];
+      if (!value.isFinite) {
+        throw StateError('Salida YOLO con valores no finitos.');
+      }
+      output[channel * candidates + candidate] = value;
+    }
+  }
+  return output;
 }
 
 List<int> _intList(Object? value) {

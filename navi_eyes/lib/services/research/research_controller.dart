@@ -9,6 +9,7 @@ import '../hazard/hazard_scorer.dart';
 import '../hazard/hazard_trace.dart';
 import '../mobility/mobility_perception.dart';
 import 'research_annotation.dart';
+import 'research_note.dart';
 import 'research_provenance.dart';
 import 'research_store.dart';
 
@@ -192,6 +193,7 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
         vector: vector,
         modelVersions: researchModelVersions,
         collectionProtocolVersion: researchCaptureProtocolVersion,
+        extractorSha256: researchExtractorSha256,
       );
       final ok = _recorder!.tryRecord(record);
       notifyListeners();
@@ -201,6 +203,41 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
       unawaited(stop(reason: 'invalid_snapshot'));
       return false;
     }
+  }
+
+  /// Instante de una nota del observador: se toma al tocar «Marcar nota»,
+  /// antes de escribir el texto, para que escribir no la desplace. Null si
+  /// no se está grabando.
+  int? markNoteTime() => state == ResearchCaptureState.recording
+      ? trace!.timeline.clock.nowUs
+      : null;
+
+  /// Guarda una nota humana marcada durante esta captura. Va a su propio
+  /// archivo: no toca `capture.jsonl` ni las 308 entradas.
+  Future<void> saveLiveNote({
+    required int atUs,
+    required String authorId,
+    required String text,
+  }) {
+    final current = session;
+    final started = _startedUs;
+    if (current == null ||
+        started == null ||
+        atUs < started ||
+        atUs > trace!.timeline.clock.nowUs) {
+      return Future.error(StateError('La nota no pertenece a esta captura.'));
+    }
+    return store.saveNote(
+      ResearchNote(
+        noteId: FusionClock.newSessionId(),
+        sessionId: current.sessionId,
+        authorId: authorId,
+        atUs: atUs,
+        origin: ResearchNoteOrigin.live,
+        text: text,
+        createdUtc: trace!.timeline.clock.utcNow,
+      ),
+    );
   }
 
   Future<void> _openHazardTrace() async {

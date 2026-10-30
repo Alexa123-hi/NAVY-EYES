@@ -1,5 +1,11 @@
-const annotationProtocolVersion = 'navi_fusion_human_5level_v1';
-const researchCaptureProtocolVersion = 'navi_research_capture_v1';
+// v2: cada anotación registra `evidence_consulted`, si quien anota abrió la
+// evidencia estructurada antes de guardar. Es metadata de auditoría: no es
+// target, no entra en las 308 entradas ni en el consenso. Las anotaciones v1
+// se siguen leyendo, con evidenceConsulted = null (no se registró).
+const annotationProtocolVersion = 'navi_fusion_human_5level_v2';
+const legacyAnnotationProtocolVersion = 'navi_fusion_human_5level_v1';
+// v2: cada fila lleva extractor_sha256 y la sesión admite notas humanas.
+const researchCaptureProtocolVersion = 'navi_research_capture_v2';
 const researchTargetNames = <String>[
   'object_relevance',
   'object_urgency',
@@ -97,6 +103,7 @@ class ResearchAnnotation {
     required this.status,
     required Map<String, double?> targets,
     required this.createdUtc,
+    required this.evidenceConsulted,
     this.reasonCode,
     this.supersedesId,
     this.protocolVersion = annotationProtocolVersion,
@@ -104,7 +111,14 @@ class ResearchAnnotation {
     validateResearchId(annotationId);
     validateResearchId(annotatorId);
     if (supersedesId != null) validateResearchId(supersedesId!);
-    if (protocolVersion != annotationProtocolVersion ||
+    if ((protocolVersion == annotationProtocolVersion) !=
+        (evidenceConsulted != null)) {
+      throw ArgumentError(
+        'evidence_consulted: obligatorio en v2, inexistente en v1.',
+      );
+    }
+    if ((protocolVersion != annotationProtocolVersion &&
+            protocolVersion != legacyAnnotationProtocolVersion) ||
         !createdUtc.isUtc ||
         targets.length != 6 ||
         !researchTargetNames.every(targets.containsKey) ||
@@ -135,6 +149,10 @@ class ResearchAnnotation {
   final Map<String, double?> targets;
   final DateTime createdUtc;
   final String? reasonCode, supersedesId;
+
+  /// Si quien anota abrió la evidencia antes de guardar esta revisión
+  /// (null solo en anotaciones v1, que no lo registraban).
+  final bool? evidenceConsulted;
   bool get eligibleForTraining => status == AnnotationStatus.finalised;
   Map<String, Object?> toJson() => {
     'annotation_id': annotationId,
@@ -146,6 +164,8 @@ class ResearchAnnotation {
     'created_utc': createdUtc.toIso8601String(),
     'supersedes_annotation_id': supersedesId,
     'targets': targets,
+    if (protocolVersion == annotationProtocolVersion)
+      'evidence_consulted': evidenceConsulted,
   };
   factory ResearchAnnotation.fromJson(Map<String, dynamic> j) {
     final status = annotationStatusNames.indexOf(j['status'] as String);
@@ -163,6 +183,7 @@ class ResearchAnnotation {
       createdUtc: DateTime.parse(j['created_utc'] as String),
       reasonCode: j['reason_code'] as String?,
       supersedesId: j['supersedes_annotation_id'] as String?,
+      evidenceConsulted: j['evidence_consulted'] as bool?,
     );
     if (j.length != result.toJson().length ||
         !result.toJson().keys.every(j.containsKey)) {

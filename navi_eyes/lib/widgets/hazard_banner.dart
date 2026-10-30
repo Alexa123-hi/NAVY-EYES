@@ -79,6 +79,7 @@ class _HazardOverlayState extends State<HazardOverlay> {
         : HazardBanner(
             key: ValueKey(hazard.createdAt),
             message: hazard.message,
+            urgent: hazard.priority == AnnouncementPriority.critical,
           );
     return AnimatedSize(
       duration: Motion.enabled(context) ? Motion.medium : Duration.zero,
@@ -95,46 +96,50 @@ class _HazardOverlayState extends State<HazardOverlay> {
 
 /// Franja de peligro: tono de error con su icono (nunca solo color).
 class HazardBanner extends StatelessWidget {
-  const HazardBanner({super.key, required this.message});
+  const HazardBanner({super.key, required this.message, this.urgent = true});
 
   final String message;
 
+  /// P0 dice «Peligro»; P1 (prepararse: un vehículo cerca, un bache más
+  /// adelante), «Atención».
+  final bool urgent;
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final onContainer = StatusTone.error.onContainer(context);
+    // P0 en rojo, P1 en ámbar: se distinguen por color e ícono (y TalkBack
+    // dice «Peligro» o «Atención»). Una franja baja de una o dos líneas: la
+    // voz es lo principal y la cámara debe verse.
+    final tone = urgent ? StatusTone.error : StatusTone.warning;
+    final onContainer = tone.onContainer(context);
     return Semantics(
       container: true,
-      label: 'Peligro: $message',
+      label: '${urgent ? 'Peligro' : 'Atención'}: $message',
       excludeSemantics: true,
-      // Misma franja baja que la ruta, en su lugar: encima de la cámara.
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
         decoration: BoxDecoration(
-          color: StatusTone.error.container(context),
+          color: tone.container(context),
           borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-          border: Border.all(color: scheme.error, width: 2),
+          border: Border.all(color: tone.foreground(context), width: 2),
         ),
         child: Row(
           children: [
-            Icon(Icons.warning_rounded, size: 28, color: onContainer),
-            const SizedBox(width: 10),
+            Icon(
+              urgent ? Icons.warning_rounded : Icons.info_rounded,
+              size: 18,
+              color: onContainer,
+            ),
+            const SizedBox(width: 8),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SectionOverline('Peligro', color: onContainer),
-                  Text(
-                    message,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: onContainer,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
+              child: Text(
+                message,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                // Letra pequeña: la voz es lo principal y la cámara debe verse.
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: onContainer,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],

@@ -1,12 +1,74 @@
 # Protocolo de investigación y anotación humana
 
-Fecha: 17 de octubre de 2026. `protocol_version = navi_fusion_human_5level_v1`.
-Captura: `navi_research_capture_v1`. Features: `navi_eyes_fusion`, versión
+Fecha: 17 de octubre de 2026; actualizado el 29 de octubre de 2026 (Fase 1 y
+cierre de la Fase 2). `protocol_version = navi_fusion_human_5level_v2` (v1 se
+sigue leyendo; ver «Cierre de la Fase 2»). Captura:
+`navi_research_capture_v2`. Features: `navi_eyes_fusion`, versión
 `2.0.0-draft1`, **133 + 133 + 42 = 308 entradas sin cambios**.
 
 Esta política aprobada sustituye la escala provisional 0/1/2 y la regla de
 «urgencia no aplicable si relevancia=0» del diseño inicial. Tampoco se adopta
 su propuesta de 12 logits: no se entrena ni define una red en esta fase.
+
+## Fase 1 (29 de octubre de 2026): preparación para el piloto
+
+Cambios de infraestructura; las 308 entradas, su orden y su significado no
+cambian. No hubo recolección, dataset, split ni entrenamiento.
+
+- **Semáforos del zoom (P1).** `mergeTrafficLights` ya no supera
+  `DetectionConfig.maximumDetections` (25). Si sobra, salen primero los
+  objetos que no son semáforos de menor confianza; los semáforos solo salen si
+  ellos mismos pasan del límite. Antes, 25 detecciones + semáforos del zoom
+  dejaban YOLO y color INVALID en todo el frame. La huella `yolo` cambió por
+  este ajuste.
+- **Manifest.** Un test recalcula el SHA-256 del JSON canónico de
+  `FUSION_FEATURE_MANIFEST.json` y lo compara con `fusionManifestSha256`.
+- **Identidad del extractor.** Cada fila lleva `extractor_version` (etiqueta
+  humana) y `extractor_sha256`: huella del código que decide las 308 entradas
+  (`fusion_feature_extractor.dart`, `fusion_schema.dart`, `fusion_timeline.dart`,
+  `fusion_trace_collector.dart`, `detection_class_filter.dart`), generada por
+  `tool/update_research_provenance.py`. Un test recalcula la huella y otro fija
+  la pareja versión ↔ huella: cambiar el extractor obliga a regenerar la
+  huella **y** a subir `fusionExtractorVersion`. Por este campo nuevo, la
+  captura pasa a `navi_research_capture_v2`; las sesiones v1 no se listan ni se
+  borran (la pantalla indica cuántas hay).
+- **Segmentos en tiempo relativo** (ver «Segmentación temporal»).
+- **Evidencia de apoyo y notas del observador** (ver «Evidencia»).
+- **Guía de los seis targets** dentro del editor (ver «Seis targets»).
+- **Dos anotadores y adjudicación** (ver «Formato de anotación»).
+
+## Cierre de la Fase 2 (29 de octubre de 2026): micro-piloto
+
+Las 308 entradas, los 6 targets, la escala y el protocolo de captura
+`navi_research_capture_v2` no cambian.
+
+- **`evidence_consulted` (anotación v2).** Cada anotación guarda
+  `evidence_consulted: true/false`: si quien anota abrió la evidencia
+  estructurada de ese segmento antes de guardar. Es una acción real: el panel
+  «Evidencia …» empieza **cerrado** (también la vista previa al crear un
+  segmento) y solo al abrirlo pasa a true. Al cambiar de segmento vuelve a
+  false. Si la persona abrió la evidencia del intervalo al crearlo, ese
+  segmento empieza en true. El editor muestra «Evidencia consultada: sí/no».
+  Es **solo metadata de auditoría**: no es target, no entra en las 308
+  entradas, no modifica etiquetas y no participa en el consenso, los pesos,
+  el split ni en SafetyRules. Es un booleano: no contiene datos privados.
+  Compatibilidad: `navi_fusion_human_5level_v1` se sigue leyendo con
+  `evidence_consulted = null` («no registrado», nunca false); las anotaciones
+  nuevas siempre se guardan en v2 (la app rechaza guardar v1).
+- **Tercer anotador.** Un anotador cuya revisión vigente es PENDING o EXCLUDED
+  no invalida el consenso de las FINAL de los demás: con dos o más FINAL se
+  ignora (queda registrado para trazabilidad). Una **anotación** EXCLUDED es el
+  juicio de una persona; una **adjudicación** EXCLUDED es la decisión formal
+  sobre una discrepancia y sí excluye el segmento.
+- **Independencia del adjudicador.** Quien tenga o haya tenido cualquier
+  revisión en el segmento (FINAL, PENDING o EXCLUDED, vigente o histórica)
+  no es independiente: si adjudica, se registra `ANNOTATOR_EXCEPTION`. La
+  app lo exige al guardar y el builder falla si no coincide.
+- **Más de dos FINAL.** Se mide, por target, max − min entre todas las FINAL
+  vigentes. ≤ 0,25 en los seis → acuerdo (el target del dataset es el
+  promedio continuo de todas, p. ej. 0,50/0,75/0,50 → 0,5833…). > 0,25 en
+  alguno → NEEDS_ADJUDICATION. Detalle en `FUSION_DATASET_PIPELINE.md`.
+- **Build congelado por ronda** (ver `FUSION_DATASET_PIPELINE.md` §7).
 
 ## Uso del Modo Investigación
 
@@ -76,6 +138,17 @@ que necesita la navegación se mantiene en su flujo habitual, fuera de estos arc
 
 ## Segmentación temporal
 
+**Tiempo relativo (Fase 1).** El anotador escribe inicio y fin en tiempo de
+sesión, `mm:ss` (también `h:mm:ss` y hasta milésimas, `02:10.5`), contados
+desde `started_monotonic_us` de `closure.json`. «fin» es el final exacto de la
+captura. El intervalo es `[inicio, fin)`: «00:35 – 00:47» incluye las filas
+con tiempo relativo 35,000 s ≤ t < 47,000 s. Antes de crear el segmento,
+«Revisar intervalo» muestra las filas exactas que entrarían (cantidad, primera
+y última) y su evidencia; «Crear segmento» guarda los mismos µs monotónicos de
+siempre, así que el formato del segmento, el sellado y el SHA-256 no cambian.
+Un texto mal escrito, inicio ≥ fin, un intervalo fuera de la sesión o sin
+filas se rechazan con su motivo: nunca se recortan ni se corrigen.
+
 Cada segmento se identifica por session_id, scenario_id y segment_id.
 Sus límites `[start_monotonic_us, end_monotonic_us_exclusive)` se refieren a
 `decision_monotonic_us` de las filas, **no** al instante de captura de cámara.
@@ -137,6 +210,29 @@ canal. No generar etiquetas por confidence, área, estados del modelo o reglas G
 
 ## Evidencia y estados de anotación
 
+**Evidencia de apoyo (Fase 1).** Al revisar un intervalo, el editor muestra un
+resumen leído de las filas de `capture.jsonl` que caen en él (misma regla del
+segmento, captura verificada por SHA-256): estado de cada fuente y fracción de
+filas con datos; grupos de objetos con su conteo y región; el objeto de
+referencia; proximidad relativa de Depth (0–1, no metros); clases de
+SegFormer con masa ≥ 0,05 por región; banderas de navegación (activa, ruta
+disponible, destino configurado: sí/no, nunca el destino), GPS utilizable,
+dirección relativa y distancia aproximada a la maniobra; los cambios entre
+filas consecutivas («00:12.2 aparece persona (frente)») y las notas del
+observador del intervalo. Es solo lectura: no se guarda, no propone targets y
+no usa P0–P3. Un texto fijo recuerda que no es una etiqueta.
+
+**Notas del observador (Fase 1).** Opcionales. Durante la captura, «Marcar
+nota» toma el instante al tocar y después se escribe una frase; al revisar se
+puede añadir una nota con su tiempo `mm:ss`. Cada nota va en
+`notes/<note_id>.json` (`navi_research_note_v1`: note_id, session_id,
+author_id, at_monotonic_us, origin live/review, text, retracted, created_utc,
+supersedes_note_id). Corregir o retirar crea una revisión nueva; la anterior
+no se toca. Máximo 160 caracteres, una línea; se rechazan coordenadas,
+direcciones (#, «No. 12»), números de 5 o más cifras, correos y enlaces. La
+app nunca escribe una nota sola. Las notas no son targets, no entran en las 308
+entradas ni en el modelo.
+
 La anotación sucede después de captura, no al caminar. La app no graba evidencia
 audiovisual ni inventa ground truth. Los recuerdos dudosos o features por sí solas
 no justifican completar juicios sobre cosas no observadas. Antes del piloto debe
@@ -167,8 +263,9 @@ start_monotonic_us, end_monotonic_us_exclusive: enteros
 first_record_id, last_record_id, record_count: selección exacta de filas
 capture_sha256: identidad de bytes de la captura bruta
 annotator_id: identificador anónimo
-protocol_version: navi_fusion_human_5level_v1
+protocol_version: navi_fusion_human_5level_v2
 status: PENDING | EXCLUDED | FINAL
+evidence_consulted: true | false (solo v2; auditoría, nunca input ni target)
 reason_code: código requerido salvo FINAL
 created_utc: timestamp de anotación (no input del modelo)
 supersedes_annotation_id: revisión previa del mismo segmento/anotador o null
@@ -194,6 +291,44 @@ para aceptar labels ni se altera su manifest/schema_version. El futuro join ser�
 por identidad de captura, sesión, escenario, IDs e intervalo, nunca por orden de
 archivos o nombres parecidos. Conversión a entrenamiento y adjudicación no se
 implementan ahora.
+
+## Dos anotadores y adjudicación (Fase 1)
+
+Cada anotador tiene su cadena de revisiones por segmento; nadie puede revisar
+la de otro. `review(session, segment)` compara las FINAL vigentes de todos los
+pares de anotadores en los seis targets:
+
+- `INSUFFICIENT_ANNOTATORS`: menos de dos FINAL vigentes.
+- `AGREED`: ninguna diferencia > 0,25 (equivale a max − min ≤ 0,25 por
+  target entre todas las FINAL).
+- `NEEDS_ADJUDICATION`: alguna |A − B| > 0,25.
+- `ADJUDICATED`: hay una adjudicación que cita exactamente esas FINAL.
+
+Las revisiones vigentes PENDING/EXCLUDED se listan como «sin terminar» pero no
+se comparan ni bloquean el estado de las FINAL.
+
+Nunca se promedia ni se elige un valor automáticamente. La adjudicación es otro
+archivo, `adjudications/<id>.json` (`navi_fusion_adjudication_v1`): segmento
+completo, adjudicator_id, `reviewed_annotation_ids` (las FINAL comparadas),
+RESOLVED con seis valores de la escala o EXCLUDED con motivo, created_utc y
+`supersedes_adjudication_id`. Si un anotador revisa su FINAL después, la
+adjudicación caduca y el segmento vuelve a NEEDS_ADJUDICATION; la nueva debe
+citar la anterior. `AGREED` tampoco es todavía una etiqueta de entrenamiento:
+cómo derivar el valor final de un segmento en acuerdo se decide en la fase del
+dataset. `reliabilityRows` deja las FINAL vigentes en filas (sesión, segmento,
+anotador, anotación, target, valor) para calcular después el acuerdo (por
+ejemplo alfa de Krippendorff ordinal por target).
+
+## Tiempos absolutos al exportar (pendiente de la Fase 2)
+
+`timestamp_utc`, `provider_timestamp_utc`, `created_utc` y `session.json`
+`created_utc` son cuasi-identificadores: junto con un calendario o registros
+externos permiten saber cuándo y, a veces, dónde estuvo alguien. No entran en
+el vector. Al exportar se recomienda: conservar solo tiempos relativos a la
+sesión (`decision_monotonic_us − started_monotonic_us`) y, si hace falta,
+la fecha truncada al día o a la semana; quitar `provider_timestamp_utc`;
+mantener los hashes calculados sobre los archivos originales para verificar la
+procedencia sin publicar los tiempos absolutos.
 
 ## Prevención de leakage y pendientes del piloto
 

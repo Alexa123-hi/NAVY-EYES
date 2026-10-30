@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/navigation/navigation_coordinator.dart';
 import '../services/research/research_controller.dart';
+import '../services/research/research_export.dart';
+import '../services/research/research_note.dart';
 import '../services/research/research_store.dart';
 import 'camera_preview_screen.dart';
 import 'navigation_screen.dart';
@@ -134,6 +136,35 @@ class _ResearchScreenState extends State<ResearchScreen>
         ),
       ),
     );
+  }
+
+  /// Copia derivada y verificada para el dataset (sin tiempos absolutos ni
+  /// notas). Queda en `no_backup/fusion_exports` de la app.
+  Future<void> _export(ResearchSession session) async {
+    final store = _controller!.store;
+    try {
+      final result = await ResearchExporter(
+        store,
+        ResearchExporter.besideStore(store),
+      ).export(session.sessionId);
+      if (!mounted) return;
+      setState(
+        () => _message =
+            'Exportada y verificada: ${result.directory.uri.pathSegments.where((p) => p.isNotEmpty).last}. '
+            'Copiar con: adb exec-out run-as com.navieyes.navi_eyes '
+            'tar -c no_backup/fusion_exports > exports.tar',
+      );
+    } on StateError catch (e) {
+      if (mounted) setState(() => _message = 'No se exportó: ${e.message}');
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _message =
+              'No se exportó: la sesión no está sellada, es de otro formato '
+              'o su integridad no se pudo verificar.',
+        );
+      }
+    }
   }
 
   Future<void> _annotate(ResearchSession session) async {
@@ -278,11 +309,23 @@ class _ResearchScreenState extends State<ResearchScreen>
                     const Text(
                       'Sesiones guardadas. Anotar solo después de detener la captura.',
                     ),
+                    if (c.store.incompatibleSessions.isNotEmpty)
+                      Text(
+                        '${c.store.incompatibleSessions.length} sesión(es) de un '
+                        'formato anterior no se listan ni se pueden anotar. '
+                        'No se borraron.',
+                      ),
                     for (final s in _sessions)
                       ListTile(
                         title: Text(s.scenarioId),
                         subtitle: Text(s.sessionId),
-                        trailing: const Icon(Icons.edit_note),
+                        trailing: IconButton(
+                          tooltip: 'Exportar sesión sellada',
+                          icon: const Icon(Icons.ios_share),
+                          onPressed: c.active || _creating
+                              ? null
+                              : () => _export(s),
+                        ),
                         enabled: !c.active && !_creating,
                         onTap: () => _annotate(s),
                       ),
@@ -336,12 +379,124 @@ class ResearchCaptureControls extends StatelessWidget {
                     : null,
                 child: const Text('Detener captura'),
               ),
+              OutlinedButton.icon(
+                onPressed: controller.state == ResearchCaptureState.recording
+                    ? () => _markNote(context)
+                    : null,
+                icon: const Icon(Icons.edit_note),
+                label: const Text('Marcar nota'),
+              ),
             ],
           ),
         ],
       ),
     ),
   );
+
+  /// El instante se toma al tocar; luego el observador escribe la nota.
+  Future<void> _markNote(BuildContext context) async {
+    final atUs = controller.markNoteTime();
+    if (atUs == null) return;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _LiveNoteDialog(controller: controller, atUs: atUs),
+    );
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('Nota guardada.')));
+    }
+  }
+}
+
+/// Nota breve del observador para el instante ya marcado.
+class _LiveNoteDialog extends StatefulWidget {
+  const _LiveNoteDialog({required this.controller, required this.atUs});
+  final ResearchController controller;
+  final int atUs;
+  @override
+  State<_LiveNoteDialog> createState() => _LiveNoteDialogState();
+}
+
+class _LiveNoteDialogState extends State<_LiveNoteDialog> {
+  final _author = TextEditingController(), _text = TextEditingController();
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _author.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.saveLiveNote(
+        atUs: widget.atUs,
+        authorId: _author.text.trim(),
+        text: _text.text,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on ArgumentError catch (e) {
+      setState(() => _error = '${e.message}');
+    } catch (_) {
+      setState(() => _error = 'No se guardó la nota.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final problem = _text.text.trim().isEmpty
+        ? null
+        : noteTextProblem(_text.text);
+    return AlertDialog(
+      title: const Text('Nota del observador'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Lo que ocurrió, en una frase. Es evidencia de apoyo, no una '
+            'etiqueta. Sin direcciones, lugares, nombres ni números.',
+          ),
+          TextField(
+            controller: _author,
+            decoration: const InputDecoration(
+              labelText: 'Identificador anónimo del observador',
+            ),
+          ),
+          TextField(
+            controller: _text,
+            autofocus: true,
+            maxLength: researchNoteMaxLength,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'Nota',
+              errorText: problem ?? _error,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _saving || problem != null || _text.text.trim().isEmpty
+              ? null
+              : _save,
+          child: const Text('Guardar'),
+        ),
+      ],
+    );
+  }
 }
 
 class _ResearchCamera extends StatefulWidget {

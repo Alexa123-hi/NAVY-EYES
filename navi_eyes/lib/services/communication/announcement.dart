@@ -37,9 +37,15 @@ class Announcement {
     this.haptic,
     this.listenAfter = false,
     this.turn,
+    this.waitsForResponse = false,
     required this.createdAt,
   }) : kind = kind ?? _defaultKind(priority),
        ttl = ttl ?? defaultTtl(priority);
+
+  /// Si Ethan está respondiendo a la persona, espera a que termine en vez de
+  /// cortarlo (avisos P1: un vehículo cerca, una señal de pare, un bache más
+  /// adelante). Un peligro inmediato (P0) sí corta.
+  final bool waitsForResponse;
 
   final String message;
   final AnnouncementPriority priority;

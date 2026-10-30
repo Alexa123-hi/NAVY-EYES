@@ -6,7 +6,11 @@ import 'package:flutter/services.dart';
 import '../fusion/fusion_record.dart';
 import '../fusion/fusion_schema.dart';
 import '../hazard/hazard_trace.dart';
+import 'research_adjudication.dart';
 import 'research_annotation.dart';
+import 'research_evidence.dart';
+import 'research_note.dart';
+import 'research_time.dart';
 
 class ResearchSession {
   ResearchSession({
@@ -66,6 +70,53 @@ class ResearchCaptureIndex {
   final List<ResearchRecordRef> records;
   final String sha256;
   final int startedUs, stoppedUs;
+
+  /// La ventana medida de la captura, para hablar en tiempo relativo.
+  SessionWindow get window =>
+      SessionWindow(startedUs: startedUs, stoppedUs: stoppedUs);
+}
+
+/// Lo que cubriría un segmento escrito en tiempo relativo, antes de crearlo:
+/// las filas exactas de `capture.jsonl` que entrarían.
+class SegmentPreview {
+  const SegmentPreview({
+    required this.startUs,
+    required this.endUs,
+    required this.records,
+    required this.window,
+  });
+  final int startUs, endUs;
+  final List<ResearchRecordRef> records;
+  final SessionWindow window;
+  String get startText => formatSessionTime(window.toRelative(startUs));
+  String get endText => formatSessionTime(window.toRelative(endUs));
+  String get firstRecordTime =>
+      formatSessionTime(window.toRelative(records.first.us));
+  String get lastRecordTime =>
+      formatSessionTime(window.toRelative(records.last.us));
+}
+
+/// «00:35» – «00:47» → `[inicio, fin)` monotónico con sus filas. Rechaza
+/// (con su motivo) inicio ≥ fin, intervalos fuera de la sesión y vacíos.
+SegmentPreview previewSegment(
+  ResearchCaptureIndex capture,
+  String start,
+  String end,
+) {
+  final window = capture.window;
+  final range = window.resolve(start, end);
+  final selected = capture.records
+      .where((r) => range.startUs <= r.us && r.us < range.endUs)
+      .toList();
+  if (selected.isEmpty) {
+    throw const SegmentWindowException(SegmentWindowError.noRecords);
+  }
+  return SegmentPreview(
+    startUs: range.startUs,
+    endUs: range.endUs,
+    records: List.unmodifiable(selected),
+    window: window,
+  );
 }
 
 /// Only app-private storage. No export, network, overwrite or raw-file rewrite API.
@@ -217,15 +268,25 @@ class ResearchStore {
     return s;
   }
 
+  /// Sesiones de un formato anterior (otro protocolo de captura o esquema)
+  /// que la última llamada a [sessions] encontró y no lista. No se borran.
+  List<String> incompatibleSessions = const [];
+
   Future<List<ResearchSession>> sessions() async {
     if (!await root.exists()) return [];
     final result = <ResearchSession>[];
+    final incompatible = <String>[];
     await for (final entity in root.list(followLinks: false)) {
       if (entity is Directory) {
         final id = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
-        result.add(await readSession(id));
+        try {
+          result.add(await readSession(id));
+        } on FormatException {
+          incompatible.add(id);
+        }
       }
     }
+    incompatibleSessions = List.unmodifiable(incompatible..sort());
     result.sort((a, b) => b.createdUtc.compareTo(a.createdUtc));
     return result;
   }
@@ -262,7 +323,34 @@ class ResearchStore {
     });
   }
 
-  Future<ResearchCaptureIndex> index(String id) => Isolate.run(() async {
+  Future<ResearchCaptureIndex> index(String id) =>
+      Isolate.run(() async => (await _verified(id)).$1);
+
+  /// Evidencia de apoyo de `[startUs, endUs)` leída de la captura verificada
+  /// (mismo hash y conteos que [index]) y de las notas vigentes. No escribe
+  /// nada.
+  Future<SegmentEvidence> evidence(String id, int startUs, int endUs) =>
+      Isolate.run(() async {
+        final (capture, records) = await _verified(id, keepRecords: true);
+        return buildSegmentEvidence(
+          records: records,
+          window: capture.window,
+          startUs: startUs,
+          endUs: endUs,
+          notes: await notes(id),
+        );
+      });
+
+  /// La captura cerrada completa, verificada igual que [index] (sesión v2,
+  /// cierre sano, SHA-256, conteo, orden y ventana).
+  Future<(ResearchCaptureIndex, List<FusionRecord>)> verifiedCapture(
+    String id,
+  ) => Isolate.run(() => _verified(id, keepRecords: true));
+
+  Future<(ResearchCaptureIndex, List<FusionRecord>)> _verified(
+    String id, {
+    bool keepRecords = false,
+  }) async {
     final s = await readSession(id);
     final closure = await _json('${sessionDirectory(id).path}/closure.json');
     if (closure['healthy'] != true ||
@@ -275,6 +363,7 @@ class ResearchStore {
     final started = closure['started_monotonic_us'] as int;
     final stopped = closure['stopped_monotonic_us'] as int;
     final refs = <ResearchRecordRef>[];
+    final kept = <FusionRecord>[];
     final ids = <String>{};
     var previous = -1;
     await for (final line in File(
@@ -292,6 +381,7 @@ class ResearchStore {
       }
       previous = record.decisionUs;
       refs.add(ResearchRecordRef(record.recordId, record.decisionUs));
+      if (keepRecords) kept.add(record);
     }
     if (refs.length != closure['written']) {
       throw const FormatException('Conteo de registros inconsistente.');
@@ -301,14 +391,12 @@ class ResearchStore {
     if (hash != closure['capture_sha256']) {
       throw const FormatException('SHA-256 de captura discordante.');
     }
-    return ResearchCaptureIndex(
-      s,
-      List.unmodifiable(refs),
-      hash,
-      started,
-      stopped,
+    return (
+      ResearchCaptureIndex(s, List.unmodifiable(refs), hash, started, stopped),
+      List<FusionRecord>.unmodifiable(kept),
     );
-  });
+  }
+
   Future<List<ResearchSegment>> segments(String id) async {
     final dir = Directory('${sessionDirectory(id).path}/segments');
     if (!await dir.exists()) return [];
@@ -392,6 +480,140 @@ class ResearchStore {
   Future<void> saveAnnotation(ResearchAnnotation a) =>
       _sidecar(() => _saveAnnotation(a));
 
+  Directory _notesDirectory(String id) =>
+      Directory('${sessionDirectory(id).path}/notes');
+
+  /// Todas las revisiones de notas de la sesión, en orden de creación.
+  Future<List<ResearchNote>> notes(String id) async {
+    final dir = _notesDirectory(id);
+    if (!await dir.exists()) return [];
+    final result = <ResearchNote>[];
+    await for (final f in dir.list(followLinks: false)) {
+      if (f is File && f.path.endsWith('.json')) {
+        final note = ResearchNote.fromJson(await _json(f.path));
+        if (note.sessionId != id) {
+          throw const FormatException('Nota de otra sesión.');
+        }
+        result.add(note);
+      }
+    }
+    result.sort((a, b) => a.createdUtc.compareTo(b.createdUtc));
+    return result;
+  }
+
+  /// Guarda una nota o una revisión de nota (corrección o retiro) en su
+  /// propio archivo; nunca reescribe la anterior. Con la captura ya cerrada,
+  /// el instante debe caer dentro de ella.
+  Future<void> saveNote(ResearchNote note) => _sidecar(() async {
+    await readSession(note.sessionId);
+    final closure = File(
+      '${sessionDirectory(note.sessionId).path}/closure.json',
+    );
+    if (await closure.exists()) {
+      final c = await _json(closure.path);
+      if (note.atUs < (c['started_monotonic_us'] as int) ||
+          note.atUs > (c['stopped_monotonic_us'] as int)) {
+        throw ArgumentError('La nota cae fuera de la sesión.');
+      }
+    }
+    final all = await notes(note.sessionId);
+    if (note.supersedesId case final previous?) {
+      final target = all.where((n) => n.noteId == previous).firstOrNull;
+      if (target == null ||
+          target.retracted ||
+          all.any((n) => n.supersedesId == previous) ||
+          !note.createdUtc.isAfter(target.createdUtc)) {
+        throw ArgumentError(
+          'La revisión debe citar la última versión vigente de la nota.',
+        );
+      }
+    }
+    await _newJson(
+      '${_notesDirectory(note.sessionId).path}/${note.noteId}.json',
+      note.toJson(),
+    );
+  });
+
+  Future<List<ResearchAdjudication>> adjudications(String id) async {
+    final dir = Directory('${sessionDirectory(id).path}/adjudications');
+    if (!await dir.exists()) return [];
+    final result = <ResearchAdjudication>[];
+    await for (final f in dir.list(followLinks: false)) {
+      if (f is File && f.path.endsWith('.json')) {
+        result.add(ResearchAdjudication.fromJson(await _json(f.path)));
+      }
+    }
+    result.sort((a, b) => a.createdUtc.compareTo(b.createdUtc));
+    return result;
+  }
+
+  /// Comparación de los anotadores de un segmento y su última adjudicación.
+  Future<SegmentReview> review(String id, String segmentId) async {
+    final agreement = compareAnnotations(
+      segmentId,
+      await currentAnnotations(id),
+    );
+    final mine = (await adjudications(
+      id,
+    )).where((a) => a.segment.segmentId == segmentId).toList();
+    return SegmentReview(
+      agreement: agreement,
+      adjudication: mine.isEmpty ? null : mine.last,
+    );
+  }
+
+  /// Guarda la decisión humana sobre un segmento con discrepancias: debe
+  /// citar exactamente las FINAL vigentes y la adjudicación anterior, si la
+  /// hay. No toca las anotaciones.
+  Future<void> saveAdjudication(ResearchAdjudication a) => _sidecar(() async {
+    final capture = await index(a.segment.sessionId);
+    final stored = await _json(
+      '${sessionDirectory(a.segment.sessionId).path}/segments/${a.segment.segmentId}.json',
+    );
+    if (jsonEncode(stored) != jsonEncode(a.segment.toJson()) ||
+        a.segment.captureSha256 != capture.sha256) {
+      throw StateError('La captura o el segmento ha cambiado.');
+    }
+    final current = await review(a.segment.sessionId, a.segment.segmentId);
+    if (current.agreement.baseStatus != SegmentReviewStatus.needsAdjudication) {
+      throw ArgumentError('El segmento no tiene discrepancias que adjudicar.');
+    }
+    // Quien tenga o haya tenido cualquier revisión en el segmento (FINAL,
+    // PENDING o EXCLUDED, vigente o histórica) no es independiente.
+    final annotators = {
+      for (final r in await annotations(a.segment.sessionId))
+        if (r.segment.segmentId == a.segment.segmentId) r.annotatorId,
+    };
+    final isAnnotator = annotators.contains(a.adjudicatorId);
+    if (isAnnotator !=
+        (a.adjudicatorRole == AdjudicatorRole.annotatorException)) {
+      throw ArgumentError(
+        isAnnotator
+            ? 'Quien adjudica anotó este segmento: márcalo como excepción.'
+            : 'La excepción solo aplica si quien adjudica anotó el segmento.',
+      );
+    }
+    final ids = current.agreement.finalIds;
+    if (a.reviewedAnnotationIds.length != ids.length ||
+        [
+          for (var i = 0; i < ids.length; i++)
+            a.reviewedAnnotationIds[i] != ids[i],
+        ].any((differs) => differs)) {
+      throw ArgumentError('La adjudicación debe citar las FINAL vigentes.');
+    }
+    final previous = current.adjudication;
+    if (previous == null
+        ? a.supersedesId != null
+        : a.supersedesId != previous.adjudicationId ||
+              !a.createdUtc.isAfter(previous.createdUtc)) {
+      throw ArgumentError('La revisión debe citar la adjudicación anterior.');
+    }
+    await _newJson(
+      '${sessionDirectory(a.segment.sessionId).path}/adjudications/${a.adjudicationId}.json',
+      a.toJson(),
+    );
+  });
+
   /// Historical FINAL revisions are not current labels after a newer revision.
   /// This returns current human judgements, not an adjudicated training dataset.
   Future<List<ResearchAnnotation>> currentAnnotations(String id) async {
@@ -403,6 +625,11 @@ class ResearchStore {
   }
 
   Future<void> _saveAnnotation(ResearchAnnotation a) async {
+    if (a.protocolVersion != annotationProtocolVersion) {
+      throw ArgumentError(
+        'Las anotaciones nuevas usan $annotationProtocolVersion.',
+      );
+    }
     final capture = await index(a.segment.sessionId);
     final stored = await _json(
       '${sessionDirectory(a.segment.sessionId).path}/segments/${a.segment.segmentId}.json',

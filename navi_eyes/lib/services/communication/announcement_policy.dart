@@ -181,7 +181,13 @@ class SafetyRules {
       AnnouncementCandidate._protected(
         announcement: Announcement(
           message: decision.message,
-          priority: AnnouncementPriority.critical,
+          // P0 interrumpe todo; P1 va con el semáforo y la ruta: espera a que
+          // termine lo que suena, pero no se descarta.
+          priority: alert.level == HazardAlertLevel.critical
+              ? AnnouncementPriority.critical
+              : AnnouncementPriority.navigation,
+          // P1 no corta a Ethan mientras responde a la persona.
+          waitsForResponse: alert.level == HazardAlertLevel.high,
           kind: AnnouncementKind.hazard,
           dedupKey: 'peligro',
           haptic: decision.haptic,

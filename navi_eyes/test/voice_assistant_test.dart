@@ -15,6 +15,39 @@ import 'package:navi_eyes/services/voice/wake_detector.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('al segundo sin cambios en lo que dice, termina de escuchar y responde '
+      '(sin perder el texto aunque el final llegue vacío)', () async {
+    final output = _Output();
+    final listener = _Listener();
+    final voice = VoiceAssistant(
+      cloud: output,
+      system: output,
+      screenReader: _Output(),
+      listener: listener,
+      cue: _Cue(),
+      beepGuard: _Beep(),
+      screenReaderActive: () => false,
+      handsFree: false,
+      now: () => DateTime(2026, 10, 26, 21, 42),
+    );
+    addTearDown(voice.dispose);
+    await voice.startListening();
+    expect(listener.listening, isTrue);
+
+    listener.partial('qué hora');
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    // Sigue hablando: la cuenta vuelve a empezar.
+    listener.partial('qué hora es');
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    expect(listener.listening, isTrue, reason: 'aún no pasa 1 s sin cambios');
+    expect(output.said, isEmpty);
+
+    // Un segundo sin cambios: se cierra (el doble entrega un final vacío).
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(listener.listening, isFalse);
+    expect(output.said, ['Son las 9 y 42 de la noche.']);
+  });
+
   group('órdenes', () {
     VoiceIntent intent(String text) => parseVoiceCommand(text).intent;
 
@@ -597,6 +630,30 @@ void main() {
       await _settle();
       expect(output.stops, greaterThan(0));
       expect(voice.speech.narrationQuiet, isTrue);
+    });
+
+    test('sin Internet (Google se cierra enseguida), la pregunta la escucha '
+        'el detector', () async {
+      // «Itan» solo: se abre Google para la pregunta.
+      wake.hear('y tan', isFinal: true, words: 'y 0.4 0.5, tan 0.5 0.8');
+      wake.hearFree('edad', 'edad 0.4 0.8');
+      await _settle();
+      await _settle();
+      expect(listener.listening, isTrue);
+      // Google se cierra dos veces al instante sin oír nada (en la tablet sin
+      // Internet: `error_language_unavailable`).
+      listener.hear('');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(listener.listening, isTrue, reason: 'lo reintenta una vez');
+      listener.hear('');
+      await _settle();
+      await _settle();
+      // Ahora escucha el detector del teléfono y su frase es la pregunta.
+      expect(wake.running, isTrue);
+      wake.hearFree('qué hora es', 'que 2.0 2.2, hora 2.2 2.5, es 2.5 2.7');
+      await _settle();
+      await _settle();
+      expect(output.said.last, matches(RegExp(r'^(Son las|Es la) ')));
     });
 
     test('si el detector no arranca, escucha Google como antes', () async {

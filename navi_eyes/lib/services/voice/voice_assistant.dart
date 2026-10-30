@@ -14,6 +14,7 @@ import '../navigation/voice_guidance.dart';
 import 'listening_cue.dart';
 import 'recognizer_beep.dart';
 import 'speech_listener.dart';
+import 'clock_answers.dart';
 import 'voice_brain.dart';
 import 'voice_commands.dart';
 import 'voice_output.dart';
@@ -574,8 +575,10 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     _resumeTimer?.cancel();
     // Esperando «Ethan» (fuera de una conversación): escucha el detector del
     // teléfono. Lo demás usa el reconocedor de Google, que no puede compartir
-    // el micrófono con él.
-    if (passive && _wakeUsable && !inConversation && !awaitingAnswer) {
+    // el micrófono con él. Sin Google (sin Internet), siempre el detector.
+    if (passive &&
+        _wakeUsable &&
+        (_googleOffline || (!inConversation && !awaitingAnswer))) {
       if (_activity == VoiceActivity.idle) await _startWake();
       return;
     }
@@ -621,6 +624,9 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         if (session != _session || _activity != VoiceActivity.listening) {
           return;
         }
+        // Google a veces cierra con un texto final vacío después de haber
+        // escrito la frase: se conserva lo que ya había escrito.
+        if (words.trim().isEmpty && (_heard ?? '').trim().isNotEmpty) return;
         _heard = words;
         if (_passive && !_wokeInSession && withoutWakeWord(words) != null) {
           // Oyó «Ethan»: avisa que lo está escuchando mientras termina.
@@ -628,6 +634,9 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
           unawaited(HapticFeedback.lightImpact());
           unawaited(_cueListening());
         }
+        // Una orden (o lo que sigue a «Ethan»): si el texto deja de cambiar,
+        // la persona terminó.
+        if (!_passive || _wokeInSession) _armEndpoint(session, words);
         notifyListeners();
       },
       onLevel: (value) {
@@ -683,6 +692,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         _activity != VoiceActivity.listening) {
       return;
     }
+    _disarmEndpoint();
     level.value = 0;
     final words = (_heard ?? '').trim();
     final passive = _passive;
@@ -694,6 +704,22 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
           _now().difference(_sessionStarted) < const Duration(seconds: 2);
       _quickEnds = quick ? _quickEnds + 1 : 0;
       _setActivity(VoiceActivity.idle);
+      if (quick && !_sessionSound && _quickEnds >= 2 && _wakeUsable) {
+        // Se cerró dos veces enseguida sin recibir audio: el reconocedor de
+        // Google no está disponible (en la tablet sin Internet daba
+        // `error_language_unavailable` a los 0,1 s). La pregunta la escucha
+        // el detector del teléfono.
+        _googleOfflineUntil = _now().add(googleOfflineFor);
+        if (kDebugMode) {
+          debugPrint(
+            'NAVI-EYES.Wake: Google no disponible; escucha el detector',
+          );
+        }
+        _answerTimer?.cancel();
+        _answerUntil = null;
+        _askWithDetector();
+        return;
+      }
       if (awaitingAnswer && _quickEnds < 4) {
         // Ethan preguntó y la persona todavía no responde (está pensando): el
         // reconocedor de Android se cierra a los pocos segundos de silencio,
@@ -731,7 +757,39 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(handleHeard(words, passive: passive, woke: _wokeInSession));
   }
 
+  /// Si el texto que se está escuchando no cambia en este tiempo, la persona
+  /// terminó de hablar. El reconocedor de Android tardaba de 1,6 a 4 s en dar
+  /// el texto final tras la última palabra (medido en el S24 FE); así Ethan
+  /// empieza a responder al segundo.
+  static const endpointSilence = Duration(seconds: 1);
+  Timer? _endpointTimer;
+  String _endpointWords = '';
+
+  void _armEndpoint(int session, String words) {
+    final text = words.trim();
+    // El mismo texto repetido no reinicia la cuenta.
+    if (text.isEmpty || text == _endpointWords) return;
+    _endpointWords = text;
+    _endpointTimer?.cancel();
+    _endpointTimer = Timer(endpointSilence, () {
+      if (session != _session ||
+          _disposed ||
+          _activity != VoiceActivity.listening) {
+        return;
+      }
+      // Pide el texto final ya (llega con lo escuchado hasta ahora).
+      unawaited(_listener.stop());
+    });
+  }
+
+  void _disarmEndpoint() {
+    _endpointTimer?.cancel();
+    _endpointTimer = null;
+    _endpointWords = '';
+  }
+
   Future<void> _cancelSession() {
+    _disarmEndpoint();
     _session++;
     _passive = false;
     level.value = 0;
@@ -822,6 +880,17 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed || !_wakeOn) return;
     if (hearing.free) {
       if (!hearing.isFinal) return;
+      if (!_wakePending && _detectorQuestionOpen) {
+        final question = hearing.text.trim();
+        if (question.isNotEmpty) {
+          _detectorQuestionUntil = null;
+          if (kDebugMode) {
+            debugPrint('NAVI-EYES.Wake: pregunta por el detector="$question"');
+          }
+          unawaited(handleHeard('$name $question', passive: true));
+          return;
+        }
+      }
       _freeHeard.add(hearing);
       if (_freeHeard.length > 4) _freeHeard.removeAt(0);
       if (_wakePending) _tryAnswerWake();
@@ -940,12 +1009,48 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         words.isNotEmpty &&
         (parseVoiceCommand(request).intent != VoiceIntent.unknown ||
             words.length >= 2);
+    if (!understood && _googleOffline) {
+      // Sin Google: la campanita ya sonó y el detector sigue escuchando la
+      // pregunta.
+      unawaited(() async {
+        if (_activity == VoiceActivity.speaking) await stopSpeaking();
+        _askWithDetector();
+      }());
+      return;
+    }
     unawaited(() async {
       await _stopWake();
       if (_disposed) return;
       if (_activity == VoiceActivity.speaking) await stopSpeaking();
       await handleHeard(understood ? '$name $request' : name, passive: true);
     }());
+  }
+
+  /// El reconocedor de Google no está disponible (sin Internet ni español
+  /// descargado sin conexión) hasta este momento.
+  DateTime? _googleOfflineUntil;
+  static const googleOfflineFor = Duration(minutes: 2);
+
+  bool get _googleOffline {
+    final until = _googleOfflineUntil;
+    return until != null && _now().isBefore(until);
+  }
+
+  /// Mientras dure, la próxima frase que escriba el detector es la pregunta.
+  DateTime? _detectorQuestionUntil;
+  static const detectorQuestionWindow = Duration(seconds: 10);
+
+  bool get _detectorQuestionOpen {
+    final until = _detectorQuestionUntil;
+    return until != null && _now().isBefore(until);
+  }
+
+  /// La pregunta la escucha el detector del teléfono (sin Internet).
+  void _askWithDetector() {
+    if (_disposed) return;
+    _detectorQuestionUntil = _now().add(detectorQuestionWindow);
+    if (_activity != VoiceActivity.idle) _setActivity(VoiceActivity.idle);
+    unawaited(_startWake());
   }
 
   // -------------------------------------------------------------------------
@@ -1157,6 +1262,8 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
       await _dispatch(command);
+      // Se cerró la app mientras respondía.
+      if (_disposed) return;
       _keepConversation();
     }
     if (_disposed) return;
@@ -1222,7 +1329,11 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   /// mejor el lenguaje libre (p. ej. «¿qué tan lejos está la luna?» no es la
   /// distancia de la ruta).
   bool _isLocal(VoiceCommand command) => switch (command.intent) {
-    VoiceIntent.readText || VoiceIntent.hush || VoiceIntent.findObject => true,
+    VoiceIntent.readText ||
+    VoiceIntent.hush ||
+    VoiceIntent.findObject ||
+    VoiceIntent.time ||
+    VoiceIntent.date => true,
     VoiceIntent.describe ||
     VoiceIntent.stopNavigation => _wordCount(command) <= 6,
     _ => false,
@@ -1262,6 +1373,12 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
                 : 'Para que te escuche siempre, di: escucha siempre.',
           ].join(' '),
         );
+        return;
+      case VoiceIntent.time:
+        await say(spokenTime(_now()));
+        return;
+      case VoiceIntent.date:
+        await say(spokenDate(_now()));
         return;
       case VoiceIntent.whichScreen:
         await say(
@@ -1366,6 +1483,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     _bargeTimer?.cancel();
     _conversationTimer?.cancel();
     _answerTimer?.cancel();
+    _endpointTimer?.cancel();
     unawaited(_stopWake());
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_listener.cancel());

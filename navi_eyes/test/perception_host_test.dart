@@ -250,6 +250,22 @@ void main() {
       );
     });
 
+    test('al preguntar sí se dicen los objetos pequeños', () {
+      final withLaptop = scene(
+        updatedAt: now,
+        objects: [
+          detected('laptop', const Rect.fromLTRB(0.4, 0.5, 0.6, 0.7)),
+          detected('cup', const Rect.fromLTRB(0.7, 0.5, 0.8, 0.6)),
+        ],
+      );
+      expect(describeScene(withLaptop, now), contains('Computador portátil'));
+      expect(describeScene(withLaptop, now), contains('Taza'));
+      expect(
+        findObjectMessage(withLaptop, now, parseVoiceCommand('¿hay una taza?')),
+        'Sí, hay una taza a tu derecha.',
+      );
+    });
+
     test('una escena vieja nunca se describe como actual', () {
       final old = scene(
         updatedAt: now.subtract(const Duration(seconds: 3)),

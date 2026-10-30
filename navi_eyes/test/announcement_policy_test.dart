@@ -39,6 +39,23 @@ import 'support/mobility_fixtures.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('P0 interrumpe todo; P1 va con la prioridad del semáforo', () {
+    for (final (level, priority) in [
+      (HazardAlertLevel.critical, AnnouncementPriority.critical),
+      (HazardAlertLevel.high, AnnouncementPriority.navigation),
+    ]) {
+      final rules = _Rules.of(null, null, null);
+      rules.alerts.next = HazardAlert(
+        kind: HazardAlertKind.approaching,
+        message: 'Atención, moto al frente.',
+        level: level,
+      );
+      final safety = SafetyRules(rules.speech).evaluate(_context());
+      expect(safety.single.announcement.priority, priority, reason: '$level');
+      expect(safety.single.announcement.kind, AnnouncementKind.hazard);
+    }
+  });
+
   group('HeuristicPolicy reproduce las reglas de siempre', () {
     test('mismas decisiones que AutomaticSpeech en todos los casos', () {
       var cases = 0;

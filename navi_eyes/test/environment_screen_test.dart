@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart' hide NavigationDestination;
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navi_eyes/models/depth_observation.dart';
 import 'package:navi_eyes/models/navigation_destination.dart';
@@ -477,6 +478,53 @@ void main() {
     detach();
     await cleanUp(tester);
     expect(reader.lastResult.value, isNull);
+  });
+
+  testWidgets('la franja de la ruta no corta un destino largo', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    coordinator.setDestination(
+      NavigationDestination(
+        name: 'Universidad Cooperativa de Colombia',
+        latitude: 4.14,
+        longitude: -73.63,
+      ),
+    );
+    await coordinator.requestRoute();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(8),
+            child: RouteBanner(
+              coordinator: coordinator,
+              guidanceEnabled: true,
+              compact: true,
+              onStop: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.text('HACIA UNIVERSIDAD COOPERATIVA DE COLOMBIA'),
+      findsOneWidget,
+    );
+    // Ningún texto de la franja se cortó con «…».
+    for (final paragraph in tester.renderObjectList<RenderParagraph>(
+      find.descendant(
+        of: find.byType(RouteBanner),
+        matching: find.byType(RichText),
+      ),
+    )) {
+      expect(
+        paragraph.didExceedMaxLines,
+        isFalse,
+        reason: paragraph.text.toPlainText(),
+      );
+    }
+    await cleanUp(tester);
   });
 
   testWidgets('llegada: la indicación cambia a «Has llegado»', (tester) async {

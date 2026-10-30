@@ -58,25 +58,32 @@ class SectionOverline extends StatelessWidget {
     super.key,
     this.color,
     this.uppercase = true,
+    this.small = false,
   });
 
   final String text;
   final Color? color;
   final bool uppercase;
 
+  /// Letra más pequeña (p. ej. el destino en la franja de la ruta).
+  final bool small;
+
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: text,
-    excludeSemantics: true,
-    child: Text(
-      uppercase ? text.toUpperCase() : text,
-      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-        color: color ?? Theme.of(context).colorScheme.primary,
-        fontWeight: uppercase ? FontWeight.w700 : FontWeight.w600,
-        letterSpacing: uppercase ? 1.1 : 0.2,
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Semantics(
+      label: text,
+      excludeSemantics: true,
+      child: Text(
+        uppercase ? text.toUpperCase() : text,
+        style: (small ? textTheme.labelSmall : textTheme.labelMedium)?.copyWith(
+          color: color ?? Theme.of(context).colorScheme.primary,
+          fontWeight: uppercase ? FontWeight.w700 : FontWeight.w600,
+          letterSpacing: uppercase ? (small ? 0.6 : 1.1) : 0.2,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Cuadro redondeado con icono. Decorativo: no se anuncia en TalkBack.

@@ -139,22 +139,34 @@ void main() {
     expect(objectAlertMessage(_object()), isNot(contains('metro')));
   });
 
-  test('fuera del camino, lejos, no confirmado u objeto pequeño: silencio', () {
+  test('fuera del camino, no confirmado u objeto pequeño: silencio; una '
+      'persona lejos en el camino: solo que está ahí', () {
     final manager = HazardAlertManager();
     expect(_evaluate(manager, [_object(inPath: false)], 0), isNull);
-    expect(_evaluate(manager, [_object(proximity: 0.2)], 0), isNull);
     expect(_evaluate(manager, [_object(confirmed: false)], 0), isNull);
     expect(_evaluate(manager, [_object(label: 'cup')], 0), isNull);
     expect(_evaluate(manager, const [], 0), isNull);
+    // Lejos en el camino: se avisa que está, sin decir que está cerca.
+    final far = _evaluate(HazardAlertManager(), [_object(proximity: 0.2)], 0)!;
+    expect(far.level, HazardAlertLevel.high);
+    expect(far.message, 'Atención, persona al frente.');
   });
 
   test('profundidad ausente nunca produce un aviso de peligro', () {
-    final object = MobilityObject(
-      track: _object().track,
+    MobilityObject withoutDepth(String label) => MobilityObject(
+      track: _object(label: label).track,
       proximity: const ObjectProximity.invalid(ProximityStatus.stale),
       corridor: _object().corridor,
     );
-    expect(_evaluate(HazardAlertManager(), [object], 0), isNull);
+    // Una persona o un carro sin distancia: solo que está ahí (P1), nunca
+    // «cerca» ni un aviso de peligro.
+    for (final label in ['person', 'car']) {
+      final alert = _evaluate(HazardAlertManager(), [withoutDepth(label)], 0);
+      expect(alert?.level, HazardAlertLevel.high, reason: label);
+      expect(alert?.message, isNot(contains('cerca')), reason: label);
+    }
+    // Un objeto pequeño sin distancia: nada.
+    expect(_evaluate(HazardAlertManager(), [withoutDepth('cup')], 0), isNull);
   });
 
   test('el mismo objeto no se repite antes de 8 s', () {
@@ -178,6 +190,168 @@ void main() {
       _object(trackId: 2, label: 'car'),
     ], 0);
     expect(alert!.trackId, 2);
+  });
+
+  group('prioridades P0 / P1', () {
+    HazardLevel levelOf(MobilityObject object) {
+      final snapshot = MobilitySnapshot(
+        generation: 1,
+        timestamp: epoch,
+        objects: [object],
+        corridor: _noCorridor,
+      );
+      return const HazardScorer().assessSnapshot(snapshot).single.level!;
+    }
+
+    /// La proximidad con la que [label] queda en «precaución» (cerca, en el
+    /// camino, pero todavía no un peligro inmediato).
+    double cautionProximity(String label) {
+      for (var p = 0.0; p <= 1.0; p += 0.02) {
+        if (levelOf(_object(label: label, proximity: p)) ==
+            HazardLevel.caution) {
+          return p;
+        }
+      }
+      fail('$label nunca queda en precaución');
+    }
+
+    test('vehículo cerca en el camino, sin ser peligro: P1 «Atención»', () {
+      final p = cautionProximity('motorcycle');
+      final alert = _evaluate(HazardAlertManager(), [
+        _object(label: 'motorcycle', proximity: p),
+      ], 0)!;
+      expect(alert.kind, HazardAlertKind.approaching);
+      expect(alert.level, HazardAlertLevel.high);
+      expect(alert.message, 'Atención, motocicleta al frente.');
+    });
+
+    test('una persona en el camino: P1 si está a pocos pasos o se acerca; '
+        'lejos, no', () {
+      // A pocos pasos (proximidad 0,5, en precaución): «Atención».
+      final near = cautionProximity('person');
+      expect(
+        levelOf(_object(label: 'person', proximity: 0.5)),
+        HazardLevel.caution,
+      );
+      final alert = _evaluate(HazardAlertManager(), [
+        _object(label: 'person', proximity: 0.5),
+      ], 0)!;
+      expect(alert.kind, HazardAlertKind.approaching);
+      expect(alert.level, HazardAlertLevel.high);
+      expect(alert.message, 'Atención, persona al frente.');
+      // Lejos y sin acercarse: se avisa una sola vez que está ahí.
+      final manager = HazardAlertManager();
+      expect(
+        _evaluate(manager, [
+          _object(label: 'person', proximity: 0.2),
+        ], 0)?.message,
+        'Atención, persona al frente.',
+      );
+      expect(
+        _evaluate(manager, [_object(label: 'person', proximity: 0.2)], 5000),
+        isNull,
+        reason: 'la misma persona no se repite',
+      );
+      // Lejos pero acercándose: sí.
+      final coming = _evaluate(HazardAlertManager(), [
+        _object(label: 'person', proximity: near, trend: _approaching),
+      ], 0);
+      expect(coming?.level, HazardAlertLevel.high);
+      expect(coming?.message, 'Atención, persona acercándose al frente.');
+    });
+
+    test('si se vuelve peligro, el P0 llega enseguida (sin esperar)', () {
+      final manager = HazardAlertManager();
+      final p = cautionProximity('car');
+      expect(
+        _evaluate(manager, [_object(label: 'car', proximity: p)], 0)?.level,
+        HazardAlertLevel.high,
+      );
+      final danger = _evaluate(manager, [
+        _object(label: 'car', proximity: 0.95),
+      ], 500)!;
+      expect(danger.kind, HazardAlertKind.object);
+      expect(danger.level, HazardAlertLevel.critical);
+    });
+
+    test('persona que aparece: se avisa al entrar al camino, una vez', () {
+      final manager = HazardAlertManager();
+      // Aparece a un lado: todavía no.
+      expect(
+        _evaluate(manager, [
+          _object(label: 'person', proximity: 0.2, inPath: false),
+        ], 0),
+        isNull,
+      );
+      // Entra al camino: ahora sí.
+      expect(
+        _evaluate(manager, [
+          _object(label: 'person', proximity: 0.2),
+        ], 3000)?.message,
+        'Atención, persona al frente.',
+      );
+    });
+
+    test('sillas, carros y demás que aparecen en el camino: se avisan', () {
+      // Recién aparecidos: la profundidad aún no los midió.
+      MobilityObject appeared(String label, int id) => MobilityObject(
+        track: _object(label: label, trackId: id).track,
+        proximity: const ObjectProximity.invalid(ProximityStatus.stale),
+        corridor: _object().corridor,
+      );
+      final alert = _evaluate(HazardAlertManager(), [
+        appeared('chair', 1),
+        appeared('car', 2),
+        appeared('chair', 3),
+      ], 0)!;
+      expect(alert.level, HazardAlertLevel.high);
+      expect(alert.message, 'Atención, 2 sillas y automóvil al frente.');
+      // Muebles de interiores (P3) y objetos pequeños: no.
+      expect(
+        _evaluate(HazardAlertManager(), [
+          _object(label: 'bed', proximity: 0.2),
+          _object(label: 'cup', trackId: 2, proximity: 0.2),
+        ], 0),
+        isNull,
+      );
+      expect(announcesOnAppearance('dog'), isTrue);
+    });
+
+    test('varias personas que aparecen a la vez: un solo aviso', () {
+      final alert = _evaluate(HazardAlertManager(), [
+        _object(label: 'person', trackId: 1, proximity: 0.2),
+        _object(label: 'person', trackId: 2, proximity: 0.2),
+      ], 0)!;
+      expect(alert.message, 'Atención, 2 personas al frente.');
+    });
+
+    test('señal de pare: P1', () {
+      final alert = _evaluate(HazardAlertManager(), [
+        _object(label: 'stop sign', proximity: 0.2, inPath: false),
+      ], 0)!;
+      expect(alert.kind, HazardAlertKind.stopSign);
+      expect(alert.level, HazardAlertLevel.high);
+      expect(alert.message, 'Señal de pare al frente.');
+    });
+
+    test('qué objetos son P1, cuáles P3 y cuáles no van en el recorrido', () {
+      for (final label in [
+        'person',
+        'car',
+        'bus',
+        'bicycle',
+        'bench',
+        'chair',
+      ]) {
+        expect(isHighPriorityObject(label), isTrue, reason: label);
+      }
+      for (final label in ['dog', 'bed', 'couch', 'cup']) {
+        expect(isHighPriorityObject(label), isFalse, reason: label);
+      }
+      for (final label in notInColombianStreets) {
+        expect(isMobilityRelevant(label), isFalse, reason: label);
+      }
+    });
   });
 
   test('escaleras: solo tras dos observaciones SegFormer distintas', () {
@@ -303,9 +477,22 @@ void main() {
         (t) => _corridor(road: 0.5, observedAt: t),
       );
       expect(alert?.kind, HazardAlertKind.road);
+      // A los pies (banda cercana): P0.
+      expect(alert?.level, HazardAlertLevel.critical);
       expect(
         alert?.message,
-        'Atención, calzada al frente. Puede haber un borde de andén.',
+        'Cuidado, calzada justo al frente: puede haber un borde de andén. '
+        'Detente y tantea con el bastón.',
+      );
+      // Más adelante (banda media): P1, para prepararse.
+      final ahead = twice(
+        HazardAlertManager(),
+        (t) => _corridor(road: 0.5, band: 1, observedAt: t),
+      );
+      expect(ahead?.level, HazardAlertLevel.high);
+      expect(
+        ahead?.message,
+        'Atención, más adelante se acaba el andén y empieza la calzada.',
       );
     });
 

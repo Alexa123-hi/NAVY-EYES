@@ -99,8 +99,14 @@ class SpeechArbiter {
     }
     final entry = _Entry(announcement);
     final current = _current;
+    final waits =
+        announcement.waitsForResponse &&
+        current?.announcement.priority == AnnouncementPriority.response;
     if (current == null ||
-        announcement.priority.canInterrupt(current.announcement.priority)) {
+        (!waits &&
+            announcement.priority.canInterrupt(
+              current.announcement.priority,
+            ))) {
       _start(entry);
     } else if (announcement.priority == AnnouncementPriority.information) {
       return Future.value(AnnouncementOutcome.dropped);

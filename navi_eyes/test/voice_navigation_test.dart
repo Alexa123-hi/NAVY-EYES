@@ -276,7 +276,9 @@ void main() {
     expect(find.text('Te escucho…'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 6));
+    // Tras el nombre, al segundo de silencio pasa a escuchar la pregunta y
+    // abre la conversación (15 s): se deja que termine.
+    await tester.pump(const Duration(seconds: 16));
   });
 
   testWidgets('Ethan se presenta solo la primera vez', (tester) async {

@@ -156,6 +156,7 @@ class ObjectDetectionService {
     _isRunning = true;
     trace('started');
     _lastInferenceStartedMicros = startedMicros;
+    var zoomStarted = false;
     final totalWatch = Stopwatch()..start();
     try {
       if (image.planes.isEmpty || image.width <= 0 || image.height <= 0) {
@@ -198,17 +199,14 @@ class ObjectDetectionService {
         timestamp,
       );
       boundingBoxWatch.stop();
-      if (_inferenceTurn++ % DetectionConfig.trafficLightZoomEvery == 0) {
-        geometryObjects = mergeTrafficLights(
-          geometryObjects,
-          await _zoomedTrafficLights(
-            preprocessing.orientedRgb,
-            preprocessing.geometry.frameWidth,
-            preprocessing.geometry.frameHeight,
-            timestamp,
-          ),
-        );
+      // Los semáforos lejanos que encontró el zoom en el cuadro anterior (ya
+      // clasificados con su propia imagen).
+      final zoomed = _takeZoomedLights(timestamp);
+      if (zoomed.isNotEmpty) {
+        geometryObjects = mergeTrafficLights(geometryObjects, zoomed);
       }
+      final runZoom =
+          _inferenceTurn++ % DetectionConfig.trafficLightZoomEvery == 0;
       final colorWatch = Stopwatch()..start();
       final objects = associateColorsWithDetections(
         objects: geometryObjects,
@@ -269,6 +267,21 @@ class ObjectDetectionService {
       final orientedHeight = rotationDegrees % 180 == 0
           ? image.height
           : image.width;
+      // El zoom de semáforos corre después de entregar este resultado: antes
+      // las cajas esperaban sus dos pasadas extra de YOLO y se dibujaban
+      // casi un segundo tarde (al mover el teléfono quedaban donde estaba el
+      // objeto). Mientras corre, el servicio sigue ocupado.
+      if (runZoom) {
+        zoomStarted = true;
+        unawaited(
+          _zoomInBackground(
+            preprocessing.orientedRgb,
+            preprocessing.geometry.frameWidth,
+            preprocessing.geometry.frameHeight,
+            timestamp,
+          ),
+        );
+      }
       return DetectionResult(
         objects: objects,
         metrics: metrics,
@@ -292,6 +305,63 @@ class ObjectDetectionService {
         onFatalError?.call(_fatalError!);
       }
       return null;
+    } finally {
+      // Con el zoom en marcha, lo libera el zoom al terminar.
+      if (!zoomStarted) {
+        _isRunning = false;
+        if (_disposeRequested) await _closeRuntime();
+      }
+    }
+  }
+
+  /// Semáforos del zoom esperando al siguiente resultado.
+  List<DetectedObject> _zoomedLights = const [];
+  DateTime? _zoomedAt;
+
+  /// Un zoom más viejo que esto ya no describe lo que se ve.
+  static const zoomedLightsMaxAge = Duration(milliseconds: 1500);
+
+  List<DetectedObject> _takeZoomedLights(DateTime now) {
+    final at = _zoomedAt;
+    final lights = _zoomedLights;
+    _zoomedLights = const [];
+    _zoomedAt = null;
+    if (at == null || now.difference(at) > zoomedLightsMaxAge) return const [];
+    return lights;
+  }
+
+  /// El zoom de semáforos de un cuadro, con su color clasificado sobre ese
+  /// mismo cuadro; el resultado se suma al siguiente. Si falla, solo se
+  /// pierden los semáforos lejanos de ese cuadro.
+  Future<void> _zoomInBackground(
+    Uint8List orientedRgb,
+    int frameWidth,
+    int frameHeight,
+    DateTime timestamp,
+  ) async {
+    try {
+      final lights = await _zoomedTrafficLights(
+        orientedRgb,
+        frameWidth,
+        frameHeight,
+        timestamp,
+      );
+      if (_isDisposed || _disposeRequested) return;
+      _zoomedLights = associateColorsWithDetections(
+        objects: lights,
+        orientedRgb: orientedRgb,
+        imageWidth: frameWidth,
+        imageHeight: frameHeight,
+        analyzer: _colorAnalyzer,
+        trafficLightClassifier: _trafficLightClassifier,
+      );
+      _zoomedAt = timestamp;
+    } on Object catch (error) {
+      developer.log(
+        'Zoom de semáforos falló en este cuadro.',
+        name: 'NAVI-EYES.Detection',
+        error: error,
+      );
     } finally {
       _isRunning = false;
       if (_disposeRequested) await _closeRuntime();
@@ -653,6 +723,8 @@ List<DetectedObject> associateColorsWithDetections({
             box.left < 1 &&
             box.top < 1;
         if (object.label == 'traffic light') {
+          // Ya clasificado con su propia imagen (el zoom del cuadro anterior).
+          if (object.trafficLight != null) return object;
           if (trafficLightClassifier == null || !hasUsableGeometry) {
             return object;
           }
@@ -715,11 +787,19 @@ void fillLetterboxedInput(
 
 /// Suma a los objetos del frame completo los semáforos encontrados con zoom.
 /// Si un semáforo ya estaba (se solapan), se queda el de mayor confianza.
+///
+/// El resultado nunca pasa de [maximumDetections] (el mismo límite del
+/// decodificador y del contrato de fusión): antes, 25 detecciones más los
+/// semáforos del zoom dejaban el frame entero INVALID para la fusión. Si
+/// sobra, salen primero los objetos que no son semáforos, de menor confianza
+/// (los más débiles de una escena muy cargada); los semáforos solo salen si
+/// ellos mismos pasan del límite.
 @visibleForTesting
 List<DetectedObject> mergeTrafficLights(
   List<DetectedObject> objects,
-  List<DetectedObject> zoomed,
-) {
+  List<DetectedObject> zoomed, {
+  int maximumDetections = DetectionConfig.maximumDetections,
+}) {
   final merged = [...objects];
   for (final light in zoomed) {
     final overlapping = merged.indexWhere(
@@ -734,7 +814,23 @@ List<DetectedObject> mergeTrafficLights(
       merged[overlapping] = light;
     }
   }
-  return merged;
+  if (merged.length <= maximumDetections) return merged;
+  // Orden de salida: primero los que no son semáforos, luego menor
+  // confianza; a igual confianza, el que llegó después. El resto conserva su
+  // orden original.
+  final order = List<int>.generate(merged.length, (i) => i)
+    ..sort((a, b) {
+      final lightA = merged[a].label == 'traffic light' ? 1 : 0;
+      final lightB = merged[b].label == 'traffic light' ? 1 : 0;
+      if (lightA != lightB) return lightA - lightB;
+      final byConfidence = merged[a].confidence.compareTo(merged[b].confidence);
+      return byConfidence != 0 ? byConfidence : b - a;
+    });
+  final dropped = order.take(merged.length - maximumDetections).toSet();
+  return [
+    for (var i = 0; i < merged.length; i++)
+      if (!dropped.contains(i)) merged[i],
+  ];
 }
 
 double _boxIou(Rect a, Rect b) {

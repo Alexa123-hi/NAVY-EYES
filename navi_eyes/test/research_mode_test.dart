@@ -49,6 +49,7 @@ ResearchAnnotation annotation({
   reasonCode: reason,
   createdUtc: utc ?? DateTime.utc(2026, 10, 17),
   supersedesId: previous,
+  evidenceConsulted: false,
 );
 
 Future<ResearchSession> writeCapture(
@@ -76,6 +77,7 @@ Future<ResearchSession> writeCapture(
         vector: fixtures.record().vector,
         modelVersions: researchModelVersions,
         collectionProtocolVersion: researchCaptureProtocolVersion,
+        extractorSha256: researchExtractorSha256,
       ),
   ];
   await File(
@@ -555,7 +557,9 @@ void main() {
         await tester.ensureVisible(segmentFinder);
         await tester.tap(segmentFinder);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('segment: 3 registros').last);
+        await tester.tap(
+          find.text('segment · 00:00.2–00:02.2 · 3 registros').last,
+        );
         await tester.pumpAndSettle();
         expect(find.byType(DropdownButtonFormField<double>), findsNWidgets(6));
         for (final widget in tester.widgetList<DropdownButtonFormField<double>>(

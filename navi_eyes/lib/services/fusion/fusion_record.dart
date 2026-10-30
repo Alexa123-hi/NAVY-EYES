@@ -18,8 +18,12 @@ class FusionRecord {
     required this.vector,
     required Map<String, String> modelVersions,
     required this.collectionProtocolVersion,
+    required this.extractorSha256,
     this.frameId,
   }) : modelVersions = Map.unmodifiable(modelVersions) {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(extractorSha256)) {
+      throw ArgumentError('Extractor SHA-256 fingerprint required');
+    }
     for (final id in [
       recordId,
       scenarioId,
@@ -93,11 +97,17 @@ class FusionRecord {
   final Map<String, String> modelVersions;
   final String collectionProtocolVersion;
 
+  /// Huella SHA-256 del código que produjo las 308 entradas (extractor,
+  /// esquema, estados y filtro de clases; ver research_provenance.dart). La
+  /// versión es la etiqueta humana; esta huella es la identidad exacta.
+  final String extractorSha256;
+
   Map<String, Object?> toJson() => {
     'schema_id': fusionSchemaId,
     'schema_version': fusionSchemaVersion,
     'feature_manifest_hash': fusionManifestSha256,
     'extractor_version': fusionExtractorVersion,
+    'extractor_sha256': extractorSha256,
     'record_id': recordId,
     'scenario_id': scenarioId,
     'session_id': sessionId,
@@ -163,6 +173,7 @@ class FusionRecord {
       vector: vector,
       modelVersions: Map<String, String>.from(j['model_versions'] as Map),
       collectionProtocolVersion: j['collection_protocol_version'] as String,
+      extractorSha256: j['extractor_sha256'] as String,
     );
     final keys = record.toJson().keys.toSet();
     if (j.keys.toSet().difference(keys).isNotEmpty ||

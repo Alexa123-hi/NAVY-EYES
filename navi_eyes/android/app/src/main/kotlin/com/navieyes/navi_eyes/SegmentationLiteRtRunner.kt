@@ -2,7 +2,6 @@ package com.navieyes.navi_eyes
 
 import android.content.res.AssetManager
 import android.util.Log
-import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.TensorBuffer
 import io.flutter.FlutterInjector
@@ -40,6 +39,7 @@ class SegmentationLiteRtRunner(private val assets: AssetManager) {
     private val lock = Any()
 
     @Volatile private var compiledModel: CompiledModel? = null
+    @Volatile private var onGpu = false
     private var inputBuffers: List<TensorBuffer> = emptyList()
     private var outputBuffers: List<TensorBuffer> = emptyList()
 
@@ -70,14 +70,12 @@ class SegmentationLiteRtRunner(private val assets: AssetManager) {
             var pendingInputs: List<TensorBuffer> = emptyList()
             var pendingOutputs: List<TensorBuffer> = emptyList()
             try {
-                log("initialization start runtime=2.1.5 accelerator=CPU")
+                log("initialization start runtime=2.1.5")
                 val assetKey = FlutterInjector.instance().flutterLoader()
                     .getLookupKeyForAsset(SEGMENTATION_MODEL_ASSET)
-                val model = CompiledModel.create(
-                    assets,
-                    assetKey,
-                    CompiledModel.Options(Accelerator.CPU),
-                )
+                val loaded = loadCompiledModel(assets, assetKey, SEGMENTATION_TAG)
+                onGpu = loaded.onGpu
+                val model = loaded.model
                 pendingModel = model
                 // Este artefacto no contiene SignatureDef; usa el subgrafo 0.
                 val newInputs = model.createInputBuffers(0)
@@ -131,33 +129,33 @@ class SegmentationLiteRtRunner(private val assets: AssetManager) {
         val queuedNanos = System.nanoTime()
         executor.execute {
             try {
-                val nativeQueueWaitMicros = (System.nanoTime() - queuedNanos) / 1_000L
-                val model: CompiledModel
-                val inputs: List<TensorBuffer>
-                val outputs: List<TensorBuffer>
-                synchronized(lock) {
-                    model = checkNotNull(compiledModel) { "SegFormer fue liberado." }
-                    inputs = inputBuffers
-                    outputs = outputBuffers
-                }
-                val writeStarted = System.nanoTime()
-                inputs.single().writeFloat(input)
-                val inputTensorWriteMicros = (System.nanoTime() - writeStarted) / 1_000L
-                val inferenceStarted = System.nanoTime()
-                model.run(inputs, outputs, 0)
-                val inferenceMicros = (System.nanoTime() - inferenceStarted) / 1_000L
-                val readStarted = System.nanoTime()
-                val logits = outputs.single().readFloat()
-                val outputTensorReadMicros = (System.nanoTime() - readStarted) / 1_000L
-                check(logits.size == SEGMENTATION_OUTPUT_ELEMENTS) {
-                    "Output SegFormer con ${logits.size}; esperado $SEGMENTATION_OUTPUT_ELEMENTS."
-                }
-                val summaryStarted = System.nanoTime()
-                val summary = summarize(logits)
-                val argmaxSummaryMicros = (System.nanoTime() - summaryStarted) / 1_000L
-                val nativeFinishedEpochMicros = System.currentTimeMillis() * 1_000L
-                result.success(
-                    mapOf(
+                fun infer(): Map<String, Any> {
+                    val nativeQueueWaitMicros = (System.nanoTime() - queuedNanos) / 1_000L
+                    val model: CompiledModel
+                    val inputs: List<TensorBuffer>
+                    val outputs: List<TensorBuffer>
+                    synchronized(lock) {
+                        model = checkNotNull(compiledModel) { "SegFormer fue liberado." }
+                        inputs = inputBuffers
+                        outputs = outputBuffers
+                    }
+                    val writeStarted = System.nanoTime()
+                    inputs.single().writeFloat(input)
+                    val inputTensorWriteMicros = (System.nanoTime() - writeStarted) / 1_000L
+                    val inferenceStarted = System.nanoTime()
+                    model.run(inputs, outputs, 0)
+                    val inferenceMicros = (System.nanoTime() - inferenceStarted) / 1_000L
+                    val readStarted = System.nanoTime()
+                    val logits = outputs.single().readFloat()
+                    val outputTensorReadMicros = (System.nanoTime() - readStarted) / 1_000L
+                    check(logits.size == SEGMENTATION_OUTPUT_ELEMENTS) {
+                        "Output SegFormer con ${logits.size}; esperado $SEGMENTATION_OUTPUT_ELEMENTS."
+                    }
+                    val summaryStarted = System.nanoTime()
+                    val summary = summarize(logits)
+                    val argmaxSummaryMicros = (System.nanoTime() - summaryStarted) / 1_000L
+                    val nativeFinishedEpochMicros = System.currentTimeMillis() * 1_000L
+                    return mapOf(
                         "classIds" to SEGMENTATION_KEEP_IDS,
                         "totalCounts" to summary.total,
                         "leftCounts" to summary.left,
@@ -172,8 +170,19 @@ class SegmentationLiteRtRunner(private val assets: AssetManager) {
                         "nativeQueueWaitMicros" to nativeQueueWaitMicros,
                         "inputTensorWriteMicros" to inputTensorWriteMicros,
                         "outputTensorReadMicros" to outputTensorReadMicros,
-                    ),
-                )
+                    )
+                }
+                val response = try {
+                    infer()
+                } catch (error: Throwable) {
+                    // La GPU compiló el modelo pero falló al inferir: se vuelve a
+                    // la CPU (como antes) y se reintenta una vez.
+                    if (!onGpu) throw error
+                    Log.w(SEGMENTATION_TAG, "GPU falló al inferir; se usa CPU", error)
+                    reloadOnCpu()
+                    infer()
+                }
+                result.success(response)
             } catch (error: Throwable) {
                 reportError(result, "SEGMENTATION_INFERENCE_FAILED", error)
             } finally {
@@ -232,6 +241,28 @@ class SegmentationLiteRtRunner(private val assets: AssetManager) {
             closeNativeResources()
             log("disposed")
             result.success(null)
+        }
+    }
+
+    /** Vuelve a compilar el modelo solo en CPU (la GPU falló); en el executor. */
+    private fun reloadOnCpu() {
+        closeNativeResources()
+        val assetKey = FlutterInjector.instance().flutterLoader()
+            .getLookupKeyForAsset(SEGMENTATION_MODEL_ASSET)
+        val loaded = loadCompiledModel(assets, assetKey, SEGMENTATION_TAG, preferGpu = false)
+        val model = loaded.model
+        try {
+            val newInputs = model.createInputBuffers(0)
+            val newOutputs = model.createOutputBuffers(0)
+            synchronized(lock) {
+                compiledModel = model
+                inputBuffers = newInputs
+                outputBuffers = newOutputs
+                onGpu = false
+            }
+        } catch (error: Throwable) {
+            model.close()
+            throw error
         }
     }
 

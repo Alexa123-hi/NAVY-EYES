@@ -1,7 +1,6 @@
 package com.navieyes.navi_eyes
 
 import android.util.Log
-import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.TensorBuffer
 import com.google.ai.edge.litert.TensorType
@@ -21,6 +20,15 @@ private const val INPUT_NAME = "args_0"
 private const val OUTPUT_NAME = "output_0"
 private const val INPUT_ELEMENTS = 1 * 3 * 640 * 640
 private const val OUTPUT_ELEMENTS = 1 * 84 * 8400
+private const val CHANNELS = 84
+private const val CLASSES = 80
+private const val CANDIDATES = 8400
+
+/**
+ * El umbral más bajo de YOLO en Dart es 0,4 (semáforos; el resto, 0,5): por
+ * debajo de 0,25 ningún candidato se acepta, así que no hace falta mandarlo.
+ */
+private const val SPARSE_MIN_SCORE = 0.25f
 
 class MainActivity : FlutterActivity() {
     private val depthRunner by lazy { DepthLiteRtRunner(assets) }
@@ -34,6 +42,7 @@ class MainActivity : FlutterActivity() {
     private val lock = Any()
 
     @Volatile private var compiledModel: CompiledModel? = null
+    @Volatile private var onGpu = false
     private var inputBuffers: List<TensorBuffer> = emptyList()
     private var outputBuffers: List<TensorBuffer> = emptyList()
 
@@ -84,51 +93,57 @@ class MainActivity : FlutterActivity() {
             return
         }
         executor.execute {
-            var pendingModel: CompiledModel? = null
-            var pendingInputs: List<TensorBuffer> = emptyList()
-            var pendingOutputs: List<TensorBuffer> = emptyList()
             try {
                 log("initialization start")
-                log("runtime=2.1.5 accelerator=CPU")
-                val assetKey = FlutterInjector.instance().flutterLoader()
-                    .getLookupKeyForAsset(MODEL_ASSET)
-                val model = CompiledModel.create(
-                    assets,
-                    assetKey,
-                    CompiledModel.Options(Accelerator.CPU),
-                )
-                pendingModel = model
-                val inputType = model.getInputTensorType(INPUT_NAME, SIGNATURE)
-                val outputType = model.getOutputTensorType(OUTPUT_NAME, SIGNATURE)
-                verifyTensorType(inputType, listOf(1, 3, 640, 640), "input")
-                verifyTensorType(outputType, listOf(1, 84, 8400), "output")
-                val newInputs = model.createInputBuffers(SIGNATURE)
-                val newOutputs = model.createOutputBuffers(SIGNATURE)
-                pendingInputs = newInputs
-                pendingOutputs = newOutputs
-                check(newInputs.size == 1) { "Se esperaba exactamente una entrada." }
-                check(newOutputs.size == 1) { "Se esperaba exactamente una salida." }
-                synchronized(lock) {
-                    compiledModel = model
-                    inputBuffers = newInputs
-                    outputBuffers = newOutputs
-                }
-                pendingModel = null
-                pendingInputs = emptyList()
-                pendingOutputs = emptyList()
+                loadModel(preferGpu = USE_GPU)
                 log("input=[1,3,640,640] FLOAT32")
                 log("output=[1,84,8400] FLOAT32")
                 log("ready")
                 result.success(contract())
             } catch (error: Throwable) {
-                pendingOutputs.forEach(TensorBuffer::close)
-                pendingInputs.forEach(TensorBuffer::close)
-                pendingModel?.close()
                 closeNativeResources()
                 reportError(result, "INITIALIZATION_FAILED", error)
             } finally {
                 initializationActive.set(false)
             }
+        }
+    }
+
+    /** Compila el modelo (GPU si se puede) y crea sus buffers; en el executor. */
+    private fun loadModel(preferGpu: Boolean) {
+        var pendingModel: CompiledModel? = null
+        var pendingInputs: List<TensorBuffer> = emptyList()
+        var pendingOutputs: List<TensorBuffer> = emptyList()
+        try {
+            val assetKey = FlutterInjector.instance().flutterLoader()
+                .getLookupKeyForAsset(MODEL_ASSET)
+            val loaded = loadCompiledModel(assets, assetKey, TAG, preferGpu)
+            val model = loaded.model
+            pendingModel = model
+            log("runtime=2.1.5 accelerator=${loaded.acceleratorName}")
+            val inputType = model.getInputTensorType(INPUT_NAME, SIGNATURE)
+            val outputType = model.getOutputTensorType(OUTPUT_NAME, SIGNATURE)
+            verifyTensorType(inputType, listOf(1, 3, 640, 640), "input")
+            verifyTensorType(outputType, listOf(1, 84, 8400), "output")
+            val newInputs = model.createInputBuffers(SIGNATURE)
+            val newOutputs = model.createOutputBuffers(SIGNATURE)
+            pendingInputs = newInputs
+            pendingOutputs = newOutputs
+            check(newInputs.size == 1) { "Se esperaba exactamente una entrada." }
+            check(newOutputs.size == 1) { "Se esperaba exactamente una salida." }
+            synchronized(lock) {
+                compiledModel = model
+                inputBuffers = newInputs
+                outputBuffers = newOutputs
+                onGpu = loaded.onGpu
+            }
+            pendingModel = null
+            pendingInputs = emptyList()
+            pendingOutputs = emptyList()
+        } finally {
+            pendingOutputs.forEach(TensorBuffer::close)
+            pendingInputs.forEach(TensorBuffer::close)
+            pendingModel?.close()
         }
     }
 
@@ -158,43 +173,87 @@ class MainActivity : FlutterActivity() {
         val nativeReceivedEpochMicros = System.currentTimeMillis() * 1_000L
         executor.execute {
             try {
-                log("inference start")
-                log("input elements=${input.size}")
-                val model: CompiledModel
-                val inputs: List<TensorBuffer>
-                val outputs: List<TensorBuffer>
-                synchronized(lock) {
-                    model = checkNotNull(compiledModel) { "LiteRT fue liberado." }
-                    inputs = inputBuffers
-                    outputs = outputBuffers
+                val response = try {
+                    infer(input, nativeReceivedEpochMicros)
+                } catch (error: Throwable) {
+                    // La GPU compiló el modelo pero falló al inferir: se vuelve a
+                    // la CPU (como antes) y se reintenta una vez.
+                    if (!onGpu) throw error
+                    Log.w(TAG, "[NAVI-EYES LiteRT] GPU falló al inferir; se usa CPU", error)
+                    closeNativeResources()
+                    loadModel(preferGpu = false)
+                    infer(input, nativeReceivedEpochMicros)
                 }
-                inputs.single().writeFloat(input)
-                val startedNanos = System.nanoTime()
-                model.run(inputs, outputs, SIGNATURE)
-                val inferenceMicros = (System.nanoTime() - startedNanos) / 1_000L
-                val output = outputs.single().readFloat()
-                check(output.size == OUTPUT_ELEMENTS) {
-                    "Output con ${output.size} elementos; esperados: $OUTPUT_ELEMENTS."
-                }
-                check(output.all(Float::isFinite)) { "El output contiene valores no finitos." }
-                val nativeFinishedEpochMicros = System.currentTimeMillis() * 1_000L
-                log("invoke success")
-                log("output elements=${output.size}")
-                log("inference=${inferenceMicros / 1_000.0}ms")
-                result.success(
-                    mapOf(
-                        "output" to output,
-                        "inferenceMicros" to inferenceMicros,
-                        "nativeReceivedEpochMicros" to nativeReceivedEpochMicros,
-                        "nativeFinishedEpochMicros" to nativeFinishedEpochMicros,
-                    ),
-                )
+                result.success(response)
             } catch (error: Throwable) {
                 reportError(result, "INFERENCE_FAILED", error)
             } finally {
                 inferenceActive.set(false)
             }
         }
+    }
+
+    /**
+     * Una inferencia. Solo devuelve los candidatos que algún umbral de YOLO
+     * podría aceptar (puntaje ≥ [SPARSE_MIN_SCORE]): antes se mandaban a
+     * Flutter los 705.600 valores (2,8 MB) en cada cuadro y el viaje costaba
+     * más que el propio modelo. Dart rellena el resto con ceros, así que el
+     * decodificador da exactamente las mismas detecciones.
+     */
+    private fun infer(input: FloatArray, nativeReceivedEpochMicros: Long): Map<String, Any> {
+        log("inference start")
+        log("input elements=${input.size}")
+        val model: CompiledModel
+        val inputs: List<TensorBuffer>
+        val outputs: List<TensorBuffer>
+        synchronized(lock) {
+            model = checkNotNull(compiledModel) { "LiteRT fue liberado." }
+            inputs = inputBuffers
+            outputs = outputBuffers
+        }
+        inputs.single().writeFloat(input)
+        val startedNanos = System.nanoTime()
+        model.run(inputs, outputs, SIGNATURE)
+        val inferenceMicros = (System.nanoTime() - startedNanos) / 1_000L
+        val output = outputs.single().readFloat()
+        check(output.size == OUTPUT_ELEMENTS) {
+            "Output con ${output.size} elementos; esperados: $OUTPUT_ELEMENTS."
+        }
+        check(output.all(Float::isFinite)) { "El output contiene valores no finitos." }
+        val sparse = sparseCandidates(output)
+        val nativeFinishedEpochMicros = System.currentTimeMillis() * 1_000L
+        log("invoke success")
+        log("candidates=${sparse.indices.size}")
+        log("inference=${inferenceMicros / 1_000.0}ms")
+        return mapOf(
+            "candidateIndices" to sparse.indices,
+            "candidateValues" to sparse.values,
+            "inferenceMicros" to inferenceMicros,
+            "nativeReceivedEpochMicros" to nativeReceivedEpochMicros,
+            "nativeFinishedEpochMicros" to nativeFinishedEpochMicros,
+        )
+    }
+
+    private class SparseOutput(val indices: IntArray, val values: FloatArray)
+
+    /** Candidatos con algún puntaje de clase ≥ [SPARSE_MIN_SCORE], con sus 84 valores. */
+    private fun sparseCandidates(output: FloatArray): SparseOutput {
+        // Clase por clase, recorriendo la memoria en orden ([1, 84, 8400]).
+        val keep = BooleanArray(CANDIDATES)
+        for (classIndex in 0 until CLASSES) {
+            val base = (4 + classIndex) * CANDIDATES
+            for (candidate in 0 until CANDIDATES) {
+                if (output[base + candidate] >= SPARSE_MIN_SCORE) keep[candidate] = true
+            }
+        }
+        val kept = (0 until CANDIDATES).filter { keep[it] }
+        val values = FloatArray(kept.size * CHANNELS)
+        kept.forEachIndexed { j, candidate ->
+            for (channel in 0 until CHANNELS) {
+                values[j * CHANNELS + channel] = output[channel * CANDIDATES + candidate]
+            }
+        }
+        return SparseOutput(kept.toIntArray(), values)
     }
 
     private fun disposeModel(result: MethodChannel.Result) {

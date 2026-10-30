@@ -10,6 +10,7 @@ const researchFingerprintSources = <String, List<String>>{
     'lib/services/detection/detection_math.dart',
     'lib/services/detection/litert_inference_bridge.dart',
     'android/app/src/main/kotlin/com/navieyes/navi_eyes/MainActivity.kt',
+    'android/app/src/main/kotlin/com/navieyes/navi_eyes/LiteRtModelLoader.kt',
   ],
   'color': [
     'lib/services/color/color_analyzer.dart',
@@ -22,6 +23,7 @@ const researchFingerprintSources = <String, List<String>>{
     'lib/services/depth/depth_analysis_service.dart',
     'lib/services/depth/depth_inference_bridge.dart',
     'android/app/src/main/kotlin/com/navieyes/navi_eyes/DepthLiteRtRunner.kt',
+    'android/app/src/main/kotlin/com/navieyes/navi_eyes/LiteRtModelLoader.kt',
   ],
   'segmentation': [
     'assets/models/segformer_b0_ade20k_float.tflite',
@@ -31,6 +33,7 @@ const researchFingerprintSources = <String, List<String>>{
     'lib/services/segmentation/segmentation_analysis_service.dart',
     'lib/services/segmentation/segmentation_inference_bridge.dart',
     'android/app/src/main/kotlin/com/navieyes/navi_eyes/SegmentationLiteRtRunner.kt',
+    'android/app/src/main/kotlin/com/navieyes/navi_eyes/LiteRtModelLoader.kt',
   ],
   'navigation': [
     'lib/services/navigation/navigation_coordinator.dart',
@@ -42,11 +45,23 @@ const researchFingerprintSources = <String, List<String>>{
   ],
 };
 const researchModelVersions = <String, String>{
-  'yolo': '12b8802f49c823466eb4d94a6293d6af2a3d8f8e97621dc672d7d3844d7876c7',
+  'yolo': 'e6fa575ec748028527561db8ad70fcc8923bed0993e54641ad88429074383ed2',
   'color': 'f16830644547d874a07082de72a0226bca42641203cb79f7aa365dd37e423631',
-  'depth': 'e39a7ecb0453f18e54ade950d6492639d59d7f5bec05e29e811f50885ae0b007',
+  'depth': 'db65c903a539026150fb35986bd37e4b37bd5b1b13e40d3bbc1c184962056455',
   'segmentation':
-      '129a38517dd28a2d18692da9809882161c9d39e62158badebf14e6349eaebec4',
+      '1f2c6a6d607df46f0a64369333289ba75f4bc586db47385e9d3ca5ef5c648dbc',
   'navigation':
       '95234ada6b7852ced162e4cf436c226ad6edec6aa7baea8b3e434b7d7c253eeb',
 };
+const researchExtractorSources = <String>[
+  'lib/services/fusion/fusion_feature_extractor.dart',
+  'lib/services/fusion/fusion_schema.dart',
+  'lib/services/fusion/fusion_timeline.dart',
+  'lib/services/fusion/fusion_trace_collector.dart',
+  'lib/config/detection_class_filter.dart',
+];
+const researchExtractorSha256 =
+    'fab8427743943da3b0835af2570659a83866243e5f3cf0b1a75e9fe0e61efae2';
+
+/// fusionExtractorVersion con la que se generó researchExtractorSha256.
+const researchExtractorFingerprintVersion = '1.0.0';

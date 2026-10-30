@@ -1,6 +1,7 @@
 """Regenerate research-only SHA-256 metadata; never edits source models/config."""
 from pathlib import Path
 import hashlib
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = {
@@ -10,6 +11,7 @@ SOURCES = {
         "lib/services/detection/yolo_output_decoder.dart", "lib/services/detection/detection_math.dart",
         "lib/services/detection/litert_inference_bridge.dart",
         "android/app/src/main/kotlin/com/navieyes/navi_eyes/MainActivity.kt",
+        "android/app/src/main/kotlin/com/navieyes/navi_eyes/LiteRtModelLoader.kt",
     ],
     "color": ["lib/services/color/color_analyzer.dart", "lib/models/color_observation.dart"],
     "depth": [
@@ -17,6 +19,7 @@ SOURCES = {
         "lib/services/depth/depth_summary.dart", "lib/services/depth/depth_preprocessor.dart",
         "lib/services/depth/depth_analysis_service.dart", "lib/services/depth/depth_inference_bridge.dart",
         "android/app/src/main/kotlin/com/navieyes/navi_eyes/DepthLiteRtRunner.kt",
+        "android/app/src/main/kotlin/com/navieyes/navi_eyes/LiteRtModelLoader.kt",
     ],
     "segmentation": [
         "assets/models/segformer_b0_ade20k_float.tflite",
@@ -25,6 +28,7 @@ SOURCES = {
         "lib/services/segmentation/segmentation_analysis_service.dart",
         "lib/services/segmentation/segmentation_inference_bridge.dart",
         "android/app/src/main/kotlin/com/navieyes/navi_eyes/SegmentationLiteRtRunner.kt",
+        "android/app/src/main/kotlin/com/navieyes/navi_eyes/LiteRtModelLoader.kt",
     ],
     "navigation": [
         "lib/services/navigation/navigation_coordinator.dart", "lib/services/navigation/navigation_math.dart",
@@ -32,6 +36,31 @@ SOURCES = {
         "lib/models/navigation_observation.dart", "lib/services/fusion/fusion_feature_extractor.dart",
     ],
 }
+
+# Código que decide las 308 entradas: extractor, esquema (nombres, grupos,
+# clases), estados/TTL, el colector que fija los estados y el filtro de clases.
+EXTRACTOR_SOURCES = [
+    "lib/services/fusion/fusion_feature_extractor.dart",
+    "lib/services/fusion/fusion_schema.dart",
+    "lib/services/fusion/fusion_timeline.dart",
+    "lib/services/fusion/fusion_trace_collector.dart",
+    "lib/config/detection_class_filter.dart",
+]
+
+
+def digest(paths):
+    """SHA-256 of ordered path + NUL + bytes (same rule as the provenance test)."""
+    sha = hashlib.sha256()
+    for path in paths:
+        sha.update(path.encode("utf-8"))
+        sha.update(b"\0")
+        sha.update(fingerprint_bytes(path))
+    return sha.hexdigest()
+
+
+def extractor_version():
+    schema = (ROOT / "lib/services/fusion/fusion_schema.dart").read_text(encoding="utf-8")
+    return re.search(r"fusionExtractorVersion = '([^']+)'", schema).group(1)
 
 
 def fingerprint_bytes(path):
@@ -48,13 +77,12 @@ def main():
         text += repr(name) + ": [" + ",".join(repr(p) for p in paths) + "],\n"
     text += "};\nconst researchModelVersions = <String,String>{\n"
     for name, paths in SOURCES.items():
-        digest = hashlib.sha256()
-        for path in paths:
-            digest.update(path.encode("utf-8"))
-            digest.update(b"\0")
-            digest.update(fingerprint_bytes(path))
-        text += repr(name) + ": " + repr(digest.hexdigest()) + ",\n"
+        text += repr(name) + ": " + repr(digest(paths)) + ",\n"
     text += "};\n"
+    text += "const researchExtractorSources = <String>[" + ",".join(repr(p) for p in EXTRACTOR_SOURCES) + "];\n"
+    text += "const researchExtractorSha256 = " + repr(digest(EXTRACTOR_SOURCES)) + ";\n"
+    text += "/// fusionExtractorVersion con la que se generó researchExtractorSha256.\n"
+    text += "const researchExtractorFingerprintVersion = " + repr(extractor_version()) + ";\n"
     (ROOT / "lib/services/research/research_provenance.dart").write_text(text, encoding="utf-8")
     print("Research fingerprints updated; models/sources unchanged.")
 

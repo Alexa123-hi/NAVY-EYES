@@ -599,6 +599,7 @@ void main() {
         vector: fusion_fixtures.record().vector,
         modelVersions: researchModelVersions,
         collectionProtocolVersion: researchCaptureProtocolVersion,
+        extractorSha256: researchExtractorSha256,
       );
       await File(
         store.capturePath('session'),

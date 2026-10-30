@@ -190,19 +190,15 @@ void main() {
       final slowA = brain.hold();
       unawaited(voice.handleHeard('cuéntame la historia de Colombia'));
       await _settle();
-      brain.next = const VoiceCommand(
-        VoiceIntent.chat,
-        '',
-        reply: 'Son las diez.',
-      );
-      await voice.handleHeard('mejor dime una cosa, ¿qué hora es?');
-      expect(output.said, ['Son las diez.']);
+      brain.next = const VoiceCommand(VoiceIntent.chat, '', reply: 'Cuatro.');
+      await voice.handleHeard('mejor dime una cosa, ¿cuánto es dos más dos?');
+      expect(output.said, ['Cuatro.']);
       slowA.complete(
         const VoiceCommand(VoiceIntent.chat, '', reply: 'Hace muchos años…'),
       );
       await _settle();
       await _settle();
-      expect(output.said, ['Son las diez.']);
+      expect(output.said, ['Cuatro.']);
       expect(voice.activity, VoiceActivity.idle);
     });
 

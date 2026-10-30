@@ -57,8 +57,9 @@ const narratorLandmarkFractions = <String, double>{
 /// Cuenta de forma continua lo que hay delante: «Al frente: escritorio y
 /// computador portátil. A tu izquierda: silla y puerta.»
 ///
-/// - Objetos YOLO confirmados por el tracker, incluidos los pequeños (un
-///   portátil o un celular ayudan a orientarse), después de los grandes.
+/// - Objetos YOLO confirmados por el tracker que importan para moverse
+///   ([isMobilityRelevant]); los pequeños (un portátil, una taza) solo se
+///   dicen si la persona pregunta qué hay.
 /// - Muebles y referencias de SegFormer (escritorio, armario, puerta,
 ///   ventana, escaleras, postes…) presentes en dos observaciones seguidas.
 /// - Habla cuando la escena cambia y, si no cambia, cada [repeatAfter].
@@ -105,6 +106,18 @@ class SceneNarrator {
       final a = assessments[i];
       if (a.status != HazardStatus.evaluated) continue;
       final object = snapshot.objects[i];
+      // Solo lo que importa para moverse; lo demás, si lo preguntan.
+      if (!isMobilityRelevant(object.object.label)) continue;
+      final proximity = object.proximity.proximity;
+      final near =
+          object.proximity.isValid &&
+          proximity != null &&
+          proximity >= config.nearProximity;
+      // P3 (muebles de interiores): solo si está en el camino y cerca.
+      if (indoorObjects.contains(object.object.label) &&
+          !(near && (object.corridor.contactInCorridor ?? false))) {
+        continue;
+      }
       final zone = object.object.horizontalPosition;
       final name = spokenObjectName(object.object, snapshot.layout);
       final item = groups.putIfAbsent(
@@ -112,12 +125,7 @@ class SceneNarrator {
         () => _Item(name, zone, a.classWeight),
       );
       item.count++;
-      final proximity = object.proximity.proximity;
-      if (object.proximity.isValid &&
-          proximity != null &&
-          proximity >= config.nearProximity) {
-        item.near = true;
-      }
+      if (near) item.near = true;
     }
     for (final key in _stableLandmarks) {
       final [name, zoneName] = key.split('|');

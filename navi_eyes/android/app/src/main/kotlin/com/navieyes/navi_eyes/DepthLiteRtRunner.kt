@@ -2,7 +2,6 @@ package com.navieyes.navi_eyes
 
 import android.content.res.AssetManager
 import android.util.Log
-import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.TensorBuffer
 import com.google.ai.edge.litert.TensorType
@@ -35,6 +34,7 @@ class DepthLiteRtRunner(private val assets: AssetManager) {
     private val lock = Any()
 
     @Volatile private var compiledModel: CompiledModel? = null
+    @Volatile private var onGpu = false
     private var inputBuffers: List<TensorBuffer> = emptyList()
     private var outputBuffers: List<TensorBuffer> = emptyList()
 
@@ -65,14 +65,12 @@ class DepthLiteRtRunner(private val assets: AssetManager) {
             var pendingInputs: List<TensorBuffer> = emptyList()
             var pendingOutputs: List<TensorBuffer> = emptyList()
             try {
-                log("initialization start runtime=2.1.5 accelerator=CPU")
+                log("initialization start runtime=2.1.5")
                 val assetKey = FlutterInjector.instance().flutterLoader()
                     .getLookupKeyForAsset(DEPTH_MODEL_ASSET)
-                val model = CompiledModel.create(
-                    assets,
-                    assetKey,
-                    CompiledModel.Options(Accelerator.CPU),
-                )
+                val loaded = loadCompiledModel(assets, assetKey, DEPTH_TAG)
+                onGpu = loaded.onGpu
+                val model = loaded.model
                 pendingModel = model
                 verifyTensorType(
                     model.getInputTensorType(DEPTH_INPUT_NAME, DEPTH_SIGNATURE),
@@ -137,36 +135,36 @@ class DepthLiteRtRunner(private val assets: AssetManager) {
         val queuedNanos = System.nanoTime()
         executor.execute {
             try {
-                val nativeQueueWaitMicros = (System.nanoTime() - queuedNanos) / 1_000L
-                val model: CompiledModel
-                val inputs: List<TensorBuffer>
-                val outputs: List<TensorBuffer>
-                synchronized(lock) {
-                    model = checkNotNull(compiledModel) { "Depth fue liberado." }
-                    inputs = inputBuffers
-                    outputs = outputBuffers
-                }
-                val inputWriteStartedNanos = System.nanoTime()
-                inputs.single().writeFloat(input)
-                val inputTensorWriteMicros =
-                    (System.nanoTime() - inputWriteStartedNanos) / 1_000L
-                val startedNanos = System.nanoTime()
-                model.run(inputs, outputs, DEPTH_SIGNATURE)
-                val inferenceMicros = (System.nanoTime() - startedNanos) / 1_000L
-                val outputReadStartedNanos = System.nanoTime()
-                val output = outputs.single().readFloat()
-                val outputTensorReadMicros =
-                    (System.nanoTime() - outputReadStartedNanos) / 1_000L
-                check(output.size == DEPTH_OUTPUT_ELEMENTS) {
-                    "Output Depth con ${output.size}; esperado: $DEPTH_OUTPUT_ELEMENTS."
-                }
-                val outputValidationStartedNanos = System.nanoTime()
-                check(output.all(Float::isFinite)) { "Output Depth no finito." }
-                val nativeOutputValidationMicros =
-                    (System.nanoTime() - outputValidationStartedNanos) / 1_000L
-                val nativeFinishedEpochMicros = System.currentTimeMillis() * 1_000L
-                result.success(
-                    mapOf(
+                fun infer(): Map<String, Any> {
+                    val nativeQueueWaitMicros = (System.nanoTime() - queuedNanos) / 1_000L
+                    val model: CompiledModel
+                    val inputs: List<TensorBuffer>
+                    val outputs: List<TensorBuffer>
+                    synchronized(lock) {
+                        model = checkNotNull(compiledModel) { "Depth fue liberado." }
+                        inputs = inputBuffers
+                        outputs = outputBuffers
+                    }
+                    val inputWriteStartedNanos = System.nanoTime()
+                    inputs.single().writeFloat(input)
+                    val inputTensorWriteMicros =
+                        (System.nanoTime() - inputWriteStartedNanos) / 1_000L
+                    val startedNanos = System.nanoTime()
+                    model.run(inputs, outputs, DEPTH_SIGNATURE)
+                    val inferenceMicros = (System.nanoTime() - startedNanos) / 1_000L
+                    val outputReadStartedNanos = System.nanoTime()
+                    val output = outputs.single().readFloat()
+                    val outputTensorReadMicros =
+                        (System.nanoTime() - outputReadStartedNanos) / 1_000L
+                    check(output.size == DEPTH_OUTPUT_ELEMENTS) {
+                        "Output Depth con ${output.size}; esperado: $DEPTH_OUTPUT_ELEMENTS."
+                    }
+                    val outputValidationStartedNanos = System.nanoTime()
+                    check(output.all(Float::isFinite)) { "Output Depth no finito." }
+                    val nativeOutputValidationMicros =
+                        (System.nanoTime() - outputValidationStartedNanos) / 1_000L
+                    val nativeFinishedEpochMicros = System.currentTimeMillis() * 1_000L
+                    return mapOf(
                         "output" to output,
                         "inferenceMicros" to inferenceMicros,
                         "nativeReceivedEpochMicros" to nativeReceivedEpochMicros,
@@ -175,8 +173,19 @@ class DepthLiteRtRunner(private val assets: AssetManager) {
                         "inputTensorWriteMicros" to inputTensorWriteMicros,
                         "outputTensorReadMicros" to outputTensorReadMicros,
                         "nativeOutputValidationMicros" to nativeOutputValidationMicros,
-                    ),
-                )
+                    )
+                }
+                val response = try {
+                    infer()
+                } catch (error: Throwable) {
+                    // La GPU compiló el modelo pero falló al inferir: se vuelve a
+                    // la CPU (como antes) y se reintenta una vez.
+                    if (!onGpu) throw error
+                    Log.w(DEPTH_TAG, "GPU falló al inferir; se usa CPU", error)
+                    reloadOnCpu()
+                    infer()
+                }
+                result.success(response)
             } catch (error: Throwable) {
                 reportError(result, "DEPTH_INFERENCE_FAILED", error)
             } finally {
@@ -191,6 +200,38 @@ class DepthLiteRtRunner(private val assets: AssetManager) {
             closeNativeResources()
             log("disposed")
             result.success(null)
+        }
+    }
+
+    /** Vuelve a compilar el modelo solo en CPU (la GPU falló); en el executor. */
+    private fun reloadOnCpu() {
+        closeNativeResources()
+        val assetKey = FlutterInjector.instance().flutterLoader()
+            .getLookupKeyForAsset(DEPTH_MODEL_ASSET)
+        val loaded = loadCompiledModel(assets, assetKey, DEPTH_TAG, preferGpu = false)
+        val model = loaded.model
+        try {
+            verifyTensorType(
+                model.getInputTensorType(DEPTH_INPUT_NAME, DEPTH_SIGNATURE),
+                listOf(1, 3, DEPTH_HEIGHT, DEPTH_WIDTH),
+                "input",
+            )
+            verifyTensorType(
+                model.getOutputTensorType(DEPTH_OUTPUT_NAME, DEPTH_SIGNATURE),
+                listOf(1, DEPTH_HEIGHT, DEPTH_WIDTH),
+                "output",
+            )
+            val newInputs = model.createInputBuffers(DEPTH_SIGNATURE)
+            val newOutputs = model.createOutputBuffers(DEPTH_SIGNATURE)
+            synchronized(lock) {
+                compiledModel = model
+                inputBuffers = newInputs
+                outputBuffers = newOutputs
+                onGpu = false
+            }
+        } catch (error: Throwable) {
+            model.close()
+            throw error
         }
     }
 

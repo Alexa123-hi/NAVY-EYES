@@ -53,12 +53,11 @@ typedef _Key = ({TrafficLightState state, bool pedestrian, bool conflict});
 /// lo lleva la percepción frame a frame y queda en la escena para responder
 /// «¿cómo está el semáforo?».
 ///
-/// - Se elige el semáforo encendido más relevante: el peatonal antes que el
-///   vehicular (es el que le corresponde a quien camina), el del frente y,
-///   entre varios, el más grande (el más cercano).
-/// - Si en la misma zona hay luces rojas y verdes encendidas a la vez (p. ej.
-///   el semáforo de carros en verde junto al peatonal en rojo), cuenta como
-///   conflicto (se pedirá esperar por precaución).
+/// - Se elige el semáforo encendido más relevante: si hay un peatonal
+///   encendido, ese (es el de quien camina) y el de carros no se menciona; si
+///   no, el de carros. Entre varios, el del frente y el más grande.
+/// - Si en la misma zona hay luces rojas y verdes del mismo tipo encendidas a
+///   la vez, cuenta como conflicto (se pedirá esperar por precaución).
 class TrafficLightTracker {
   TrafficLightTracker([this.config = const TrafficLightAnnouncerConfig()]);
 
@@ -201,7 +200,7 @@ class TrafficLightAnnouncer {
       pedestrian: key.pedestrian,
       conflict: key.conflict,
       message: key.conflict
-          ? conflictingLightsMessage(position)
+          ? conflictingLightsMessage(position, pedestrian: key.pedestrian)
           : trafficLightMessage(
               key.state,
               position,
@@ -213,40 +212,48 @@ class TrafficLightAnnouncer {
   }
 }
 
-/// El semáforo encendido que importa: los peatonales primero, luego los del
-/// frente y, entre ellos, el más grande (el más cercano). Null si no hay
-/// ninguno encendido.
+/// El semáforo encendido que importa. Si hay un peatonal encendido, es ese
+/// (el de quien camina) y no se mira el de carros; si no, el de carros. Entre
+/// varios del mismo tipo, el del frente y luego el más grande (el más
+/// cercano). Null si no hay ninguno encendido.
 DetectedObject? mainTrafficLight(List<DetectedObject> objects) {
-  DetectedObject? best;
-  double bestScore = -1;
-  for (final object in objects) {
-    final light = object.trafficLight;
-    if (object.label != 'traffic light' ||
-        light == null ||
-        !light.state.isLit) {
-      continue;
+  DetectedObject? best(bool pedestrian) {
+    DetectedObject? chosen;
+    double bestScore = -1;
+    for (final object in objects) {
+      final light = object.trafficLight;
+      if (object.label != 'traffic light' ||
+          light == null ||
+          !light.state.isLit ||
+          light.pedestrian != pedestrian) {
+        continue;
+      }
+      final score =
+          object.relativeArea *
+          (object.horizontalPosition == HorizontalPosition.center ? 2 : 1);
+      if (score > bestScore) {
+        chosen = object;
+        bestScore = score;
+      }
     }
-    final score =
-        object.relativeArea *
-        (object.horizontalPosition == HorizontalPosition.center ? 2 : 1) *
-        (light.pedestrian ? 4 : 1);
-    if (score > bestScore) {
-      best = object;
-      bestScore = score;
-    }
+    return chosen;
   }
-  return best;
+
+  return best(true) ?? best(false);
 }
 
 /// En la zona del semáforo principal se ven a la vez luces rojas y verdes
-/// encendidas. Pasa en las esquinas (carros en verde, peatones en rojo) y la
-/// red puede confundir el tipo de semáforo: ante la duda, se pide esperar.
+/// encendidas del mismo tipo (dos peatonales, o dos de carros si no hay
+/// peatonal). La red puede equivocarse con una de ellas: ante la duda, se
+/// pide esperar. Con un peatonal encendido, los de carros no cuentan.
 bool hasConflictingLights(List<DetectedObject> objects, DetectedObject main) {
+  final pedestrian = main.trafficLight?.pedestrian ?? false;
   var red = false, green = false;
   for (final object in objects) {
     final light = object.trafficLight;
     if (object.label != 'traffic light' ||
         light == null ||
+        light.pedestrian != pedestrian ||
         object.horizontalPosition != main.horizontalPosition) {
       continue;
     }
@@ -263,11 +270,27 @@ String _where(HorizontalPosition position) => switch (position) {
 };
 
 /// Frase cuando hay luces rojas y verdes a la vez.
-String conflictingLightsMessage(HorizontalPosition position) =>
-    'Veo semáforos en rojo y en verde${_where(position)}. Por precaución, '
-    'espera y escucha el tráfico antes de cruzar.';
+String conflictingLightsMessage(
+  HorizontalPosition position, {
+  bool pedestrian = false,
+}) =>
+    'Veo ${pedestrian ? 'semáforos peatonales' : 'semáforos'} en rojo y en '
+    'verde${_where(position)}. Por precaución, espera y escucha el tráfico '
+    'antes de cruzar.';
+
+/// Al empezar el aviso de un semáforo de carros: no hay peatonal encendido.
+const noPedestrianLight = 'No veo semáforo peatonal.';
 
 /// Frase con el color del semáforo y qué hacer.
+///
+/// - Peatonal: es el de quien camina; se dice tal cual (verde: su turno, con
+///   precaución; rojo: esperar).
+/// - De carros, al frente: controla los carros que van en la misma dirección
+///   que la persona. En verde, la calle que va a cruzar debería estar
+///   detenida (se cruza con el tráfico paralelo, atento a los que giran); en
+///   rojo, esa calle puede tener verde y los carros le pasan por delante.
+/// - De carros, a un lado: no se sabe a qué calle corresponde, así que solo
+///   se dice el color, sin indicar si cruzar.
 String trafficLightMessage(
   TrafficLightState state,
   HorizontalPosition position, {
@@ -275,12 +298,10 @@ String trafficLightMessage(
   bool pedestrian = false,
 }) {
   final where = _where(position);
-  final kind = pedestrian ? 'semáforo peatonal' : 'semáforo de carros';
-  final opening = changed
-      ? 'El $kind$where cambió a ${state.spanishLabel}.'
-      : '${kind[0].toUpperCase()}${kind.substring(1)} en '
-            '${state.spanishLabel}$where.';
   if (pedestrian) {
+    final opening = changed
+        ? 'El semáforo peatonal$where cambió a ${state.spanishLabel}.'
+        : 'Semáforo peatonal en ${state.spanishLabel}$where.';
     return switch (state) {
       TrafficLightState.red =>
         '$opening Espera, todavía no es tu turno de cruzar.',
@@ -290,28 +311,52 @@ String trafficLightMessage(
       _ => opening,
     };
   }
+  final opening = changed
+      ? 'El semáforo de carros$where cambió a ${state.spanishLabel}.'
+      : '$noPedestrianLight Semáforo de carros en '
+            '${state.spanishLabel}$where.';
+  if (position != HorizontalPosition.center) {
+    return '$opening No sé a qué calle corresponde: guíate por el sonido del '
+        'tráfico antes de cruzar.';
+  }
   return switch (state) {
-    TrafficLightState.red => '$opening Detente y espera, no cruces todavía.',
+    TrafficLightState.red =>
+      '$opening Los carros de la calle que vas a cruzar pueden estar '
+          'pasando. Espera, no cruces todavía.',
     TrafficLightState.yellow =>
-      '$opening No empieces a cruzar; espera al siguiente verde.',
+      '$opening Va a cambiar: no empieces a cruzar, espera.',
     TrafficLightState.green =>
-      '$opening Si vas a cruzar, hazlo con precaución: escucha el tráfico, '
-          'atento a los carros que giran, y usa tu bastón.',
+      '$opening Los carros que van en tu misma dirección avanzan. Si vas a '
+          'cruzar, hazlo con mucha precaución: escucha el tráfico, atento a '
+          'los carros que giran, y usa tu bastón.',
     _ => opening,
   };
 }
 
-/// Respuesta a «¿cómo está el semáforo?» con lo que se ve ahora.
+/// Hay un semáforo a la vista pero sin luz (apagado, de lado o de espaldas).
+const unlitTrafficLightMessage =
+    'Veo un semáforo, pero no veo su luz. Guíate por el sonido del tráfico o '
+    'pide ayuda antes de cruzar.';
+
+/// Respuesta a «¿cómo está el semáforo?» con lo que se ve ahora. [unlitSeen]:
+/// hay algún semáforo a la vista, aunque sin luz.
 String trafficLightStatusMessage(
   DetectedObject? light, {
   bool conflict = false,
+  bool unlitSeen = false,
 }) {
   final observation = light?.trafficLight;
   if (light == null || observation == null || !observation.state.isLit) {
+    if (unlitSeen) return unlitTrafficLightMessage;
     return 'No veo un semáforo encendido ahora. Apunta el teléfono hacia el '
         'frente, un poco hacia arriba, y quédate quieto un momento.';
   }
-  if (conflict) return conflictingLightsMessage(light.horizontalPosition);
+  if (conflict) {
+    return conflictingLightsMessage(
+      light.horizontalPosition,
+      pedestrian: observation.pedestrian,
+    );
+  }
   return trafficLightMessage(
     observation.state,
     light.horizontalPosition,

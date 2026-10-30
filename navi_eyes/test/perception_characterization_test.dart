@@ -91,17 +91,23 @@ void main() {
       expect(narrator.evaluations, 0);
     });
 
-    test('vibración: fuerte para choque, media para lo demás', () {
-      for (final (kind, haptic) in [
-        (HazardAlertKind.object, AlertHaptic.heavy),
-        (HazardAlertKind.blocked, AlertHaptic.heavy),
-        (HazardAlertKind.closeSurface, AlertHaptic.heavy),
-        (HazardAlertKind.stairs, AlertHaptic.medium),
-        (HazardAlertKind.obstacle, AlertHaptic.medium),
-        (HazardAlertKind.road, AlertHaptic.medium),
+    test('vibración: fuerte para choque y para bache o calzada a los pies '
+        '(P0), media para lo demás', () {
+      const critical = HazardAlertLevel.critical, high = HazardAlertLevel.high;
+      for (final (kind, level, haptic) in [
+        (HazardAlertKind.object, critical, AlertHaptic.heavy),
+        (HazardAlertKind.blocked, critical, AlertHaptic.heavy),
+        (HazardAlertKind.closeSurface, critical, AlertHaptic.heavy),
+        (HazardAlertKind.groundDrop, critical, AlertHaptic.heavy),
+        (HazardAlertKind.road, critical, AlertHaptic.heavy),
+        (HazardAlertKind.stairs, critical, AlertHaptic.medium),
+        (HazardAlertKind.obstacle, critical, AlertHaptic.medium),
+        (HazardAlertKind.groundDrop, high, AlertHaptic.medium),
+        (HazardAlertKind.road, high, AlertHaptic.medium),
+        (HazardAlertKind.approaching, high, AlertHaptic.medium),
       ]) {
-        alerts.next = HazardAlert(kind: kind, message: 'aviso');
-        expect(evaluate()!.haptic, haptic, reason: '$kind');
+        alerts.next = HazardAlert(kind: kind, message: 'aviso', level: level);
+        expect(evaluate()!.haptic, haptic, reason: '$kind $level');
       }
     });
 

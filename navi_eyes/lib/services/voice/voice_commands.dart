@@ -24,10 +24,19 @@ enum VoiceIntent {
   /// «¿Está lloviendo?», «¿qué clima hace?» (clima real de Open-Meteo).
   weather,
 
+  /// «¿Qué hora es?»: con el reloj del teléfono, al instante y sin Internet.
+  time,
+
+  /// «¿Qué día es hoy?», «¿qué fecha es?»: también con el reloj del teléfono.
+  date,
+
   /// Escucha continua: «deja de escuchar» / «escucha siempre».
   stopHandsFree,
   startHandsFree,
   whereAmI,
+
+  /// «Activa la ubicación»: abre el aviso de Android para encenderla.
+  enableLocation,
   whichScreen,
   openCamera,
   describe,
@@ -129,6 +138,31 @@ VoiceCommand parseVoiceCommand(String heard) {
   // active.
   if (_readTextRequest.hasMatch(words.join(' '))) {
     return of(VoiceIntent.readText);
+  }
+
+  // La hora y la fecha se dicen con el reloj del teléfono: antes iban a
+  // Gemini y tardaban (o sin Internet no se respondían). «¿A qué hora abre…?»
+  // no es pedir la hora.
+  if (has(
+    r'\b(que hora es|que horas son|que hora tienes|dime la hora|'
+    r'me dices la hora|sabes la hora|la hora por favor)\b',
+  )) {
+    return of(VoiceIntent.time);
+  }
+  if (has(
+    r'\b(que dia es hoy|que dia es|que fecha es|a cuanto estamos|'
+    r'a que fecha estamos|en que fecha estamos|dime la fecha)\b',
+  )) {
+    return of(VoiceIntent.date);
+  }
+
+  // «Activa la ubicación», «enciende el GPS»: antes que «¿dónde estoy?»
+  // («mi ubicación»).
+  if (has(
+    r'\b(activa|activar|activame|enciende|encender|prende|prender|'
+    r'habilita|habilitar|pon|conecta)\b.*\b(ubicacion|gps|localizacion)\b',
+  )) {
+    return of(VoiceIntent.enableLocation);
   }
 
   // «Repíteme», «repítemela de nuevo», «repita la instrucción», «¿qué me

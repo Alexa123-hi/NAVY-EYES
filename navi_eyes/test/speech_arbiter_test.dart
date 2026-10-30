@@ -74,6 +74,39 @@ void main() {
       );
     });
 
+    test(
+      'un aviso P1 espera a que Ethan termine de responder; P0 no',
+      () async {
+        final answer = arbiter.submit(
+          announce('Son las tres de la tarde.', AnnouncementPriority.response),
+        );
+        final stopSign = arbiter.submit(
+          Announcement(
+            message: 'Señal de pare al frente.',
+            priority: AnnouncementPriority.navigation,
+            kind: AnnouncementKind.hazard,
+            waitsForResponse: true,
+            createdAt: clock,
+          ),
+        );
+        expect(arbiter.current?.message, 'Son las tres de la tarde.');
+        speaker.finishCurrent();
+        expect(await answer, AnnouncementOutcome.spoken);
+        expect(arbiter.current?.message, 'Señal de pare al frente.');
+        speaker.finishCurrent();
+        expect(await stopSign, AnnouncementOutcome.spoken);
+
+        // Un peligro inmediato sí corta la respuesta.
+        final another = arbiter.submit(
+          announce('Te cuento un chiste.', AnnouncementPriority.response),
+        );
+        arbiter.submit(
+          announce('Moto muy cerca, de frente.', AnnouncementPriority.critical),
+        );
+        expect(await another, AnnouncementOutcome.interrupted);
+      },
+    );
+
     test('un crítico interrumpe la narración', () async {
       final info = arbiter.submit(
         announce('Hay una silla.', AnnouncementPriority.information),

@@ -163,13 +163,17 @@ class AutomaticSpeech {
     trafficLights.reset();
   }
 
-  /// Fuerte para un choque (objeto, bloqueo, superficie cercana) o un
-  /// semáforo en rojo; media para lo demás.
+  /// Fuerte para un choque (objeto, bloqueo, superficie cercana), para un
+  /// bache, borde de andén o calzada a los pies (P0) o un semáforo en rojo;
+  /// media para lo demás.
   static AlertHaptic hapticFor(HazardAlert alert, {bool heavy = false}) =>
       switch (alert.kind) {
         HazardAlertKind.object ||
         HazardAlertKind.blocked ||
         HazardAlertKind.closeSurface => AlertHaptic.heavy,
+        HazardAlertKind.groundDrop || HazardAlertKind.road
+            when alert.level == HazardAlertLevel.critical =>
+          AlertHaptic.heavy,
         _ when heavy => AlertHaptic.heavy,
         _ => AlertHaptic.medium,
       };

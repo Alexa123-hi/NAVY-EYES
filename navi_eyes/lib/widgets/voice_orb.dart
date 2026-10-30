@@ -596,12 +596,21 @@ class _VoicePanelContent extends StatelessWidget {
       // El peligro ya se ve en grande arriba: aquí no se repite la frase.
       VoiceActivity.speaking
           when voice.speech.current?.kind == AnnouncementKind.hazard =>
-        (
-          'Ethan',
-          'Te está avisando de un peligro',
-          'Ethan está avisando de un peligro',
-          'Toca dos veces para interrumpir y hablar',
-        ),
+        // Peligro (P0, rojo) o aviso de atención (P1, ámbar): el panel no
+        // llama «peligro» a lo que solo pide atención.
+        voice.speech.current?.priority == AnnouncementPriority.critical
+            ? (
+                'Ethan',
+                'Te está avisando de un peligro',
+                'Ethan está avisando de un peligro',
+                'Toca dos veces para interrumpir y hablar',
+              )
+            : (
+                'Ethan',
+                'Te está avisando',
+                'Ethan te está dando un aviso',
+                'Toca dos veces para interrumpir y hablar',
+              ),
       VoiceActivity.speaking => (
         'Ethan',
         voice.lastSpoken ?? '',
