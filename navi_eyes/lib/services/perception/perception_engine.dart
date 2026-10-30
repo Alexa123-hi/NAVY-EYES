@@ -18,6 +18,7 @@ import '../mobility/mobility_perception.dart';
 import '../ocr/ocr_frame.dart';
 import '../segmentation/segmentation_analysis_service.dart';
 import '../traffic_light/traffic_light_announcer.dart';
+import '../traffic_light/traffic_light_field_recorder.dart';
 import 'scene_state.dart';
 
 /// Recibe cada escena nueva en cuanto se calcula (en el mismo frame).
@@ -70,9 +71,14 @@ class PerceptionEngine extends ChangeNotifier {
     );
   }
 
+  /// La red de semáforos va envuelta para la prueba de campo del modo técnico
+  /// ([TrafficLightFieldRecorder]); apagada, solo delega.
   static ObjectDetectionService _defaultDetection(
     ValueChanged<String> onFatalError,
-  ) => ObjectDetectionService(onFatalError: onFatalError);
+  ) => ObjectDetectionService(
+    onFatalError: onFatalError,
+    loadTrafficLightClassifier: RecordingTrafficLightClassifier.load,
+  );
 
   /// Observador del modo investigación (solo memoria; nunca empieza a grabar).
   final FusionTraceCollector? fusionTrace;

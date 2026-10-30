@@ -188,6 +188,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TechnicalInfoScreen), findsOneWidget);
     expect(find.textContaining('YOLO26n'), findsOneWidget);
+    // El interruptor de la prueba de campo empuja la lista hacia abajo.
+    await tester.scrollUntilVisible(
+      find.text('Vigencia contexto GPS de búsqueda: 5 min'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(
       find.text('Vigencia contexto GPS de búsqueda: 5 min'),
       findsOneWidget,

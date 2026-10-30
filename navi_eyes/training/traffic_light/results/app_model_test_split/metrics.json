@@ -1,0 +1,173 @@
+{
+  "n": 989,
+  "accuracy": 0.9474216380182002,
+  "accuracy_argmax_sin_umbral": 0.9514661274014156,
+  "unknown_rate": 0.016177957532861477,
+  "accuracy_excluding_unknown": 0.9630010277492291,
+  "color_correct": 0.9706774519716885,
+  "macro_f1": 0.9576610220467617,
+  "per_class": {
+    "rojo": {
+      "n": 247,
+      "precision": 0.9742489270386266,
+      "recall": 0.9190283400809717,
+      "f1": 0.9458333333333334
+    },
+    "amarillo": {
+      "n": 102,
+      "precision": 0.9901960784313726,
+      "recall": 0.9901960784313726,
+      "f1": 0.9901960784313726
+    },
+    "verde": {
+      "n": 214,
+      "precision": 0.9851485148514851,
+      "recall": 0.9299065420560748,
+      "f1": 0.9567307692307693
+    },
+    "apagado": {
+      "n": 169,
+      "precision": 0.9378531073446328,
+      "recall": 0.9822485207100592,
+      "f1": 0.9595375722543352
+    },
+    "peatonal_rojo": {
+      "n": 148,
+      "precision": 0.922077922077922,
+      "recall": 0.9594594594594594,
+      "f1": 0.9403973509933775
+    },
+    "peatonal_verde": {
+      "n": 109,
+      "precision": 0.9714285714285714,
+      "recall": 0.9357798165137615,
+      "f1": 0.9532710280373832
+    }
+  },
+  "critical_confusions": {
+    "red_green": {
+      "count": 1,
+      "files": [
+        "peatonal_verde/bogota_288785962922288_300031615131056.png"
+      ]
+    },
+    "pedestrian_vehicular": {
+      "count": 24,
+      "files": [
+        "rojo/barranquilla_1294345657626247_1300967700297376.png",
+        "rojo/barranquilla_302261508149517_308369790872022.png",
+        "rojo/bogota_780881872550985_786394678666371.png",
+        "rojo/cartagena_1167145643760293_1173834879758036.png",
+        "rojo/cartagena_199758441978930_205833674704740.png",
+        "rojo/cartagena_377334460255611_382191916436532.png",
+        "rojo/medellin_138556274960416_146173564198687.png",
+        "rojo/medellin_298240681957089_305510824563408.png",
+        "rojo/medellin_305335461095555_311828427112925.png",
+        "rojo/medellin_539042390423645_551396615854889.png",
+        "rojo/medellin_819038088994048_832451720986018.png",
+        "verde/cali_1129555340894605_1136933183490154.png",
+        "verde/cartagena_521561092199690_527448638277602.png",
+        "verde/medellin_1167990097053510_1174265659759287.png",
+        "peatonal_rojo/medellin_302672044662336_315548623374678.png",
+        "peatonal_rojo/medellin_306135087687358_318566373110896.png",
+        "peatonal_rojo/medellin_325930732212520_338611354277791.png",
+        "peatonal_rojo/medellin_367537161301989_378009133588125.png",
+        "peatonal_rojo/medellin_380122953417683_385088222921156.png",
+        "peatonal_rojo/medellin_497729574979640_504257040993560.png",
+        "peatonal_verde/bogota_182858326920323_190999142772908.png",
+        "peatonal_verde/bogota_334289111446895_344176507124822.png",
+        "peatonal_verde/bogota_579889772980753_589628178673579.png",
+        "peatonal_verde/medellin_286383329804045_292543725854672.png"
+      ]
+    }
+  },
+  "confusion_matrix": {
+    "rows_real": [
+      "rojo",
+      "amarillo",
+      "verde",
+      "apagado",
+      "peatonal_rojo",
+      "peatonal_verde"
+    ],
+    "columns_predicted": [
+      "rojo",
+      "amarillo",
+      "verde",
+      "apagado",
+      "peatonal_rojo",
+      "peatonal_verde",
+      "desconocido"
+    ],
+    "values": [
+      [
+        227,
+        0,
+        0,
+        3,
+        11,
+        0,
+        6
+      ],
+      [
+        0,
+        101,
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        199,
+        7,
+        0,
+        3,
+        5
+      ],
+      [
+        0,
+        0,
+        0,
+        166,
+        0,
+        0,
+        3
+      ],
+      [
+        6,
+        0,
+        0,
+        0,
+        142,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        3,
+        1,
+        1,
+        102,
+        1
+      ]
+    ]
+  },
+  "dataset_folder": "training/traffic_light/dataset_semaforos_colombia/prueba",
+  "model_path": "assets/models/semaforo_colombia.json",
+  "model_sha256": "4feb08ef50622dea4a2adade9ef00acf67f0d6e6a9f6078176493745415f7da5",
+  "notebook_sha256": "c6a363ece9ee4a2db17382a32108ab4423cb930ada6e1c0fc8d45dcd752aa192",
+  "threshold": 0.4,
+  "date_utc": "2026-10-30T05:52:16Z",
+  "command": "python.exe training/traffic_light/evaluate.py training/traffic_light/dataset_semaforos_colombia/prueba --out training/traffic_light/results/app_model_test_split",
+  "environment": {
+    "python": "3.10.11",
+    "numpy": "2.2.6",
+    "pillow": "12.2.0"
+  },
+  "note": "Etiquetas reales asignadas por personas (subcarpetas). «desconocido» cuenta como error.",
+  "confusion_matrix_png": true
+}

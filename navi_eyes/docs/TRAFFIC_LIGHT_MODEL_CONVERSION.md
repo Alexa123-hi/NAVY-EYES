@@ -1,5 +1,10 @@
 # Conversión controlada Autoware ONNX → TFLite FP32
 
+> **Alternativa evaluada, no integrada.** Este documento describe el modelo
+> Autoware MobileNetV2, que se evaluó y se convirtió de forma experimental pero
+> **no** está en la app. El clasificador que usa NAVI-EYES es la red propia
+> descrita en [TRAFFIC_LIGHT_CURRENT_MODEL.md](TRAFFIC_LIGHT_CURRENT_MODEL.md).
+
 ## Conclusión
 
 **A. La conversión es viable y suficientemente fiel para continuar a un smoke aislado LiteRT 2.1.5.**

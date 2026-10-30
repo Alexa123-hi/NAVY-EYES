@@ -1,0 +1,6 @@
+# Versiones con las que se verificó la reproducción (Python 3.10.11, Windows).
+# El cuaderno original se ejecutó con Python 3.11.9; sus versiones de NumPy,
+# Pillow y matplotlib no quedaron registradas.
+numpy==2.2.6
+Pillow==12.2.0
+matplotlib==3.10.9

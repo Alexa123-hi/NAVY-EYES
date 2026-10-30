@@ -1,5 +1,10 @@
 # Selección técnica del clasificador de semáforos
 
+> **Alternativa evaluada, no integrada.** Este documento describe el modelo
+> Autoware MobileNetV2, que se evaluó y se convirtió de forma experimental pero
+> **no** está en la app. El clasificador que usa NAVI-EYES es la red propia
+> descrita en [TRAFFIC_LIGHT_CURRENT_MODEL.md](TRAFFIC_LIGHT_CURRENT_MODEL.md).
+
 ## Objetivo y alcance
 
 Esta fase evalúa el modelo preentrenado oficial de Autoware Foundation como

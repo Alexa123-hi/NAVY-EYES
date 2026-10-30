@@ -1,6 +1,6 @@
 # Avisos y narración automática (F5)
 
-En **Explorar entorno**, Mark habla solo, sin que la persona pregunte. Hace dos
+En **Explorar entorno**, Ethan habla solo, sin que la persona pregunte. Hace dos
 cosas:
 
 1. **Narración continua** de lo que hay delante
@@ -25,7 +25,7 @@ cosas:
 - Habla cuando la escena cambia, con al menos 4 s entre frases. Si nada
   cambia, lo repite cada 15 s.
 - Como mucho 3 elementos por lado y 7 en total, para que sea breve.
-- No interrumpe a Mark mientras habla o escucha a la persona. Los avisos de
+- No interrumpe a Ethan mientras habla o escucha a la persona. Los avisos de
   peligro, en cambio, sí interrumpen.
 - Con la escena vacía calla: **nunca dice que el camino está libre**.
 
@@ -68,7 +68,7 @@ mismos avisos y la misma narración que en Explorar entorno.
 - La primera indicación añade: «Lleva el teléfono a la altura del pecho,
   mirando al frente: te avisaré de obstáculos en el camino.»
 - **Indicaciones de ruta:** suenan con normalidad. La narración espera a que
-  Mark termine de hablar y va más espaciada (6 s mínimo; repite cada 30 s si
+  Ethan termine de hablar y va más espaciada (6 s mínimo; repite cada 30 s si
   la escena no cambia) para dejar sitio a las indicaciones.
 - **Avisos de peligro:** interrumpen lo que se esté diciendo. Si cortan una
   indicación dicha hace menos de 8 s, esa indicación **se repite** al
@@ -89,7 +89,7 @@ mismos avisos y la misma narración que en Explorar entorno.
 
 ## Limitaciones
 
-- **Huecos:** ningún modelo de la app los reconoce. Que Mark calle no significa
+- **Huecos:** ningún modelo de la app los reconoce. Que Ethan calle no significa
   que no haya peligro: es una ayuda complementaria al bastón o al perro guía.
 - **Bordillos:** solo se intuyen cuando aparece calzada en el camino.
 - **Escaleras y postes:** dependen de que SegFormer los segmente. Puede fallar

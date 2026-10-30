@@ -1,0 +1,141 @@
+{
+  "date_utc": "2026-10-30T05:51:36Z",
+  "command": "python.exe training/traffic_light/reproduce.py --out <SALIDA>",
+  "environment": {
+    "python": "3.10.11",
+    "numpy": "2.2.6",
+    "pillow": "12.2.0",
+    "matplotlib": "3.10.9",
+    "platform": "Windows-10-10.0.26200-SP0"
+  },
+  "notebook_sha256": "c6a363ece9ee4a2db17382a32108ab4423cb930ada6e1c0fc8d45dcd752aa192",
+  "app_model_sha256": "4feb08ef50622dea4a2adade9ef00acf67f0d6e6a9f6078176493745415f7da5",
+  "reproduced_npz_sha256": "916d348c100a234cf6916c4833c0398037784a943cbe2cf7bdc817c90fa7c119",
+  "run": {
+    "executed_cells": [
+      1,
+      3,
+      4,
+      6,
+      7,
+      8,
+      9,
+      11,
+      12,
+      15,
+      17
+    ],
+    "skipped_cells": [
+      {
+        "cell": 14,
+        "reason": "falta prueba_colombia/ (prueba externa de Wikimedia Commons)"
+      }
+    ],
+    "seconds": 437.9
+  },
+  "comparison": {
+    "tolerance": {
+      "atol": 1e-09,
+      "rtol": 1e-07
+    },
+    "arrays": {
+      "W1": {
+        "shape": [
+          5,
+          395,
+          48
+        ],
+        "max_abs_diff": 0.0,
+        "mean_abs_diff": 0.0,
+        "match": true
+      },
+      "W2": {
+        "shape": [
+          5,
+          48,
+          6
+        ],
+        "max_abs_diff": 0.0,
+        "mean_abs_diff": 0.0,
+        "match": true
+      },
+      "Wb1": {
+        "shape": [
+          5,
+          48
+        ],
+        "max_abs_diff": 0.0,
+        "mean_abs_diff": 0.0,
+        "match": true
+      },
+      "Wb2": {
+        "shape": [
+          5,
+          6
+        ],
+        "max_abs_diff": 0.0,
+        "mean_abs_diff": 0.0,
+        "match": true
+      },
+      "media": {
+        "shape": [
+          395
+        ],
+        "max_abs_diff": 0.0,
+        "mean_abs_diff": 0.0,
+        "match": true
+      },
+      "desviacion": {
+        "shape": [
+          395
+        ],
+        "max_abs_diff": 0.0,
+        "mean_abs_diff": 0.0,
+        "match": true
+      }
+    },
+    "scalars": {
+      "sesgo": {
+        "reproduced": 1.0,
+        "app": 1.0,
+        "match": true
+      },
+      "clases": {
+        "reproduced": [
+          "rojo",
+          "amarillo",
+          "verde",
+          "apagado",
+          "peatonal_rojo",
+          "peatonal_verde"
+        ],
+        "app": [
+          "rojo",
+          "amarillo",
+          "verde",
+          "apagado",
+          "peatonal_rojo",
+          "peatonal_verde"
+        ],
+        "match": true
+      },
+      "porcentaje_pixeles": {
+        "reproduced": 0.005,
+        "app": 0.005,
+        "match": true
+      },
+      "azul_ignorado": {
+        "reproduced": [
+          0.52,
+          0.85
+        ],
+        "app": [
+          0.52,
+          0.85
+        ],
+        "match": true
+      }
+    },
+    "all_match": true
+  }
+}

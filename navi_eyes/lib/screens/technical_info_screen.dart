@@ -8,6 +8,7 @@ import '../models/place_search_location.dart';
 import '../services/analysis/analysis_coordinator.dart';
 import '../services/location/location_service.dart';
 import '../services/navigation/navigation_coordinator.dart';
+import '../services/traffic_light/traffic_light_field_recorder.dart';
 import '../services/voice/voice_assistant.dart';
 import '../theme/app_theme.dart';
 import '../widgets/navi_components.dart';
@@ -45,6 +46,7 @@ class TechnicalInfoScreen extends StatelessWidget {
             icon: const Icon(Icons.science_outlined),
             label: const Text('Modo Investigación · captura y anotación'),
           ),
+          const TrafficLightFieldSwitch(),
           Text(
             'Información para desarrollo y evidencia académica. Las métricas '
             'en vivo aparecen en «Modo técnico / desarrollo» dentro de '
@@ -188,6 +190,68 @@ class TechnicalInfoScreen extends StatelessWidget {
         ],
       ),
     ),
+  );
+}
+
+/// «Guardar recortes de semáforo (prueba de campo)». Apagado al abrir la app;
+/// solo sirve para medir el clasificador de semáforos, no para el modelo de
+/// pesos.
+class TrafficLightFieldSwitch extends StatefulWidget {
+  const TrafficLightFieldSwitch({super.key, this.recorder});
+
+  /// Por defecto, el de la app.
+  final TrafficLightFieldRecorder? recorder;
+
+  @override
+  State<TrafficLightFieldSwitch> createState() =>
+      _TrafficLightFieldSwitchState();
+}
+
+class _TrafficLightFieldSwitchState extends State<TrafficLightFieldSwitch> {
+  TrafficLightFieldRecorder get _recorder =>
+      widget.recorder ?? TrafficLightFieldRecorder.instance;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _toggle(bool on) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      on ? await _recorder.start() : await _recorder.stop();
+    } catch (_) {
+      _error = 'No se pudo preparar la carpeta de recortes.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([_recorder.enabled, _recorder.saved]),
+    builder: (context, _) {
+      final on = _recorder.enabled.value;
+      final folder = _recorder.directory?.path.split('/').last;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile(
+            value: on,
+            onChanged: _busy ? null : _toggle,
+            title: const Text('Guardar recortes de semáforo (prueba de campo)'),
+            subtitle: Text(
+              on
+                  ? 'Guardando: ${_recorder.saved.value} recortes en $folder.'
+                  : 'Guarda cada recorte que YOLO entrega a la red de '
+                        'semáforos, con su predicción, para medir el modelo. '
+                        'No entra al Modo Investigación ni al modelo de pesos.',
+            ),
+          ),
+          if (_error case final e?) Semantics(liveRegion: true, child: Text(e)),
+        ],
+      );
+    },
   );
 }
 
