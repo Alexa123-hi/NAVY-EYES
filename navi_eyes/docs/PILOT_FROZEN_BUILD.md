@@ -7,18 +7,24 @@ lista del §7, se cierra la ronda y la siguiente tiene su propio registro aquí.
 
 ## Ronda 1 — CONGELADO (30-10-2026)
 
+Reemplaza al build `00a2bc5` (APK `5de63aba…`), retirado antes de grabar datos
+del piloto: capturaba 0,61 filas/s por el mínimo de 1 s entre filas. Con ese build
+solo hubo sesiones `prueba_frecuencia_*`, que nunca entran al dataset. El nuevo
+corrige la frecuencia y pausa la escucha de Ethan durante la captura; las huellas,
+los modelos y el contrato de 308 entradas no cambian.
+
 Compilado desde el commit exacto, con el árbol limpio:
 
 ```powershell
-flutter build apk --debug --dart-define-from-file=secrets.json --dart-define=NAVI_BUILD_ID=00a2bc510f8356fd25f0b74eaf12cfb9e39563e7
+flutter build apk --debug --dart-define-from-file=secrets.json --dart-define=NAVI_BUILD_ID=7d51f2445eca436e89432edd78df8cc5cee093e6
 ```
 
 | Campo | Valor |
 |---|---|
 | App | `navi_eyes` 1.0.0+1 (`pubspec.yaml`), APK debug |
-| Commit | `00a2bc510f8356fd25f0b74eaf12cfb9e39563e7` (rama `fase1-semaforo`) |
+| Commit | `7d51f2445eca436e89432edd78df8cc5cee093e6` (rama `fase1-semaforo`) |
 | APK | `build/app/outputs/flutter-apk/app-debug.apk` |
-| SHA-256 del APK | `5de63aba2970c36eaee8382998bededcb543c66d3be14cfc9c533017fb3d0875` |
+| SHA-256 del APK | `0579f1924ea4ffe2914390cac14dd9579012be1ddeda58d6a99579b55149c531` |
 | Esquema / protocolos | `navi_eyes_fusion` 2.0.0-draft1 · captura `navi_research_capture_v2` · anotación `navi_fusion_human_5level_v2` · adjudicación `navi_fusion_adjudication_v2` · segmentos `navi_segment_proposal_v1` · marcadores `navi_research_events_v1` |
 
 Hashes protegidos (SHA-256 de cada archivo):
@@ -49,7 +55,7 @@ si coincide con él; si no, se excluye y se avisa.
 
 ```json
 {
-  "app_build_id": "00a2bc510f8356fd25f0b74eaf12cfb9e39563e7",
+  "app_build_id": "7d51f2445eca436e89432edd78df8cc5cee093e6",
   "feature_manifest_hash": "0efbad4d6b33d8e7e63f61f431515ff59fbb1f898fe0a3cf59b65fd06a443c01",
   "feature_manifest_file_sha256": "1757db5f214fe787667e68ab5ea5c15f10158ab9c43d3df3acd5fef2c43e3eab",
   "extractor_sha256": "fab8427743943da3b0835af2570659a83866243e5f3cf0b1a75e9fe0e61efae2",
