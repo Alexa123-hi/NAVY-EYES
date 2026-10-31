@@ -241,20 +241,21 @@ solo añade una comprobación booleana por semáforo clasificado.
 
 **Procedimiento en el S24 FE** (antes de la primera ronda, sin anotar):
 
-1. Con el APK de la Fase 2, grabador de semáforos apagado: Modo Investigación →
-   sesión `rate_check_new` (grupo `rate_check`) → «Abrir cámara de
-   investigación» → «Iniciar captura» → 120 s con el teléfono quieto en un
-   pasillo → «Detener captura» → «Exportar».
-2. Repetir con el APK anterior a la Fase 1 (commit `dfa2392`) como
-   `rate_check_old`, en el mismo lugar.
-3. Copiar con adb (§1) y ejecutar `report` sobre las dos exportaciones.
+1. Con el APK congelado, grabador de semáforos apagado: Modo Investigación →
+   botón «Prueba de frecuencia» (llena `prueba_frecuencia_NN` y 120 s) → crear la
+   sesión → «Abrir cámara de investigación» → «Iniciar con temporizador», con el
+   teléfono quieto en un pasillo → «Exportar todas las sesiones selladas».
+2. El pipeline deja el resultado en `capture_rate.json`; también sirve
+   `python -m navi_dataset report EXPORT`.
+3. Para comparar con el comportamiento anterior a la Fase 1, repetir con un APK
+   compilado desde el commit `dfa2392` (no hay datos previos con que comparar).
 4. Aceptable: en ambas `records` ≥ 0,95 × `duration_s` (unas 114 filas en
    120 s), mediana del intervalo entre 1.000 y 1.050 ms, y p95 de la nueva
    como mucho 100 ms mayor que la anterior. Una diferencia mayor indica que el
    pipeline de cámara retrasa el temporizador.
 
-Las sesiones `rate_check_*` son de verificación técnica: no se anotan ni
-entran al dataset.
+Las sesiones `prueba_frecuencia_*` son de verificación técnica: no se anotan y el
+pipeline las excluye del dataset.
 
 **Estado de los datos:** la infraestructura está validada con TEST DATA
 (fixtures sintéticas y la exportación golden de `test/fixtures`). Dataset real:

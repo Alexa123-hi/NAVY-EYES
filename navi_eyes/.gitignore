@@ -48,5 +48,8 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Datos privados de trabajo del pipeline del piloto (exportaciones reales)
+/pilot_work/
+
 # Claves de Google Maps Platform (ver secrets.example.json)
 secrets.json

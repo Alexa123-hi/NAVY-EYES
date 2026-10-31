@@ -6,6 +6,7 @@
   build          --groups G --out DIR EXPORT...    dataset + split + reporte + manifest
   verify-dataset DIR                               verifica un dataset construido
   seal-test      --dataset DIR --name N --out F    congela los grupos de TEST
+  train-pilot    DATASET --out DIR [--labels human|weak]   PILOTO: baselines y Ridge
 """
 from __future__ import annotations
 
@@ -42,6 +43,14 @@ def main(argv=None) -> int:
             p.add_argument("--folds", type=int, default=5)
             p.add_argument("--sealed-test", type=Path)
             p.add_argument("--no-split", action="store_true", help="solo inspección: sin train/validation/test")
+    p = sub.add_parser("train-pilot", help="PILOTO: baselines y Ridge con validación por grupos")
+    p.add_argument("dataset", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--labels", choices=["human", "weak"], default="human")
+    p.add_argument("--seed", type=int, default=20261030)
+    p.add_argument("--bootstrap", type=int, default=2000)
+    p.add_argument("--weak-exports", nargs="*", type=Path, default=[], help="plan B: filas sin anotar para entrenar")
+    p.add_argument("--groups", type=Path)
     p = sub.add_parser("verify-dataset")
     p.add_argument("dataset", type=Path)
     p = sub.add_parser("seal-test")
@@ -60,6 +69,14 @@ def main(argv=None) -> int:
                 raise DatasetError("el dataset no tiene split: no hay test que sellar.")
             sealed = seal_test(m["split"], m["content_sha256"], args.name, args.out)
             print(f"Test sellado: {len(sealed['test_groups'])} grupos, seal_sha256={sealed['seal_sha256']}")
+            return 0
+        if args.command == "train-pilot":
+            from .train_pilot import train_pilot
+
+            m = train_pilot(args.dataset, args.out, labels=args.labels, seed=args.seed, reps=args.bootstrap,
+                            weak_exports=args.weak_exports, groups_path=args.groups)
+            print(f"{m['stage']}: {m['n_segments_human']} segmentos humanos, {m['n_groups']} grupos, "
+                  f"label_source={m['label_source']}. Resultados en {args.out}")
             return 0
         exports = load_exports(args.exports, args.allow_mixed_model_versions, args.require_extractor_sha256)
         if args.command == "verify-export":
