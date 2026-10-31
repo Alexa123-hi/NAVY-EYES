@@ -8,8 +8,10 @@ import '../services/research/research_export.dart';
 import '../services/research/research_note.dart';
 import '../services/research/research_scenarios.dart';
 import '../services/research/research_store.dart';
+import '../services/research/research_voice_pause.dart';
 import '../services/research/timed_capture.dart';
 import '../services/traffic_light/traffic_light_field_recorder.dart';
+import '../services/voice/voice_assistant.dart';
 import 'camera_preview_screen.dart';
 import 'navigation_screen.dart';
 import 'research_annotation_screen.dart';
@@ -45,7 +47,13 @@ class _ResearchScreenState extends State<ResearchScreen>
     try {
       final store = widget.store ?? await ResearchStore.privateAndroid();
       if (!mounted) return;
-      setState(() => _controller = ResearchController(store));
+      final voice = VoiceScope.read(context);
+      setState(
+        () => _controller = ResearchController(
+          store,
+          voicePause: voice == null ? null : AssistantVoicePause(voice),
+        ),
+      );
       await _reload();
     } catch (_) {
       if (mounted) {

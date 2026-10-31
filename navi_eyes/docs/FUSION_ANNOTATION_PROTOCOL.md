@@ -142,6 +142,12 @@ Solo interfaz y metadata: las 308 entradas y los 6 targets no cambian.
   fijado al compilar con `--dart-define=NAVI_BUILD_ID=<commit>` (`dev` si no).
   Hace falta porque las huellas de procedencia no cambian entre builds que no
   tocan modelos ni extractor.
+- **Voz durante la captura.** Al iniciar se pausa la escucha de fondo de Ethan y
+  se reanuda al terminar, aun si la captura falla. Así no hay vibraciones que se
+  confundan con las de inicio y fin, ni carga extra. Queda en
+  `capture_conditions.json` como `voice_listening_paused`. Solo afecta lo que Ethan
+  oye: los avisos de peligro y lo demás que dice siguen igual. Tocar la barra de voz
+  sigue abriendo el micrófono, así que no debe tocarse durante la captura.
 
 ## Uso del Modo Investigación
 

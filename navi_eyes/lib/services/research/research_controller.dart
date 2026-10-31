@@ -14,6 +14,7 @@ import 'research_events.dart';
 import 'research_note.dart';
 import 'research_provenance.dart';
 import 'research_store.dart';
+import 'research_voice_pause.dart';
 
 enum ResearchCaptureState {
   idle,
@@ -33,9 +34,18 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
     FusionClock Function()? clockFactory,
     this.automaticSampling = true,
     TrafficLightFieldRecorder? fieldRecorder,
+    this.voicePause,
   }) : _clockFactory = clockFactory ?? FusionClock.new,
        fieldRecorder = fieldRecorder ?? TrafficLightFieldRecorder.instance;
   final ResearchStore store;
+
+  /// Separación mínima entre filas. El temporizador de 1 s puede llegar unos ms
+  /// antes de cumplirse el segundo: exigir 1 s exacto perdía esa fila y el
+  /// intervalo saltaba a 2 s (0,61 filas/s en el S24 FE).
+  static const minimumSampleGapUs = 900000;
+
+  /// Escucha de Ethan: en pausa durante la captura. Null sin asistente.
+  final ResearchVoicePause? voicePause;
 
   /// El grabador de recortes de semáforo: no puede estar encendido mientras
   /// haya una sesión abierta, y esta lo bloquea mientras exista.
@@ -162,10 +172,13 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
     state = ResearchCaptureState.starting;
     notifyListeners();
     try {
-      // Queda en capture_conditions.json: empezó con el grabador apagado.
+      final voicePaused = voicePause?.pause() ?? false;
+      // Queda en capture_conditions.json: empezó con el grabador apagado y sin
+      // la escucha de Ethan.
       await store.writeCaptureConditions(
         session!.sessionId,
         fieldRecorderActive: fieldRecorder.enabled.value,
+        voiceListeningPaused: voicePaused,
       );
       _writer = await FusionJsonlFileWriter.open(
         store.capturePath(session!.sessionId),
@@ -187,6 +200,7 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
         _timer = Timer.periodic(const Duration(seconds: 1), (_) => sample());
       }
     } catch (_) {
+      voicePause?.resume();
       state = ResearchCaptureState.error;
       errorCode = 'capture_start_failed';
       rethrow;
@@ -204,7 +218,9 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
       return false;
     }
     final t = trace!.timeline.clock.nowUs;
-    if (_lastSampleUs != null && t - _lastSampleUs! < 1000000) return false;
+    if (_lastSampleUs != null && t - _lastSampleUs! < minimumSampleGapUs) {
+      return false;
+    }
     _lastSampleUs = t;
     try {
       final snapshot = trace!.snapshot();
@@ -426,6 +442,7 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
     // Después del cierre de fusión y por separado: su resultado no cambia el
     // estado de la captura.
     await _closeHazardTrace(stoppedUs);
+    voicePause?.resume();
     notifyListeners();
   }
 
@@ -460,6 +477,7 @@ class ResearchController extends ChangeNotifier implements HazardTraceSink {
   @override
   void dispose() {
     _timer?.cancel();
+    voicePause?.resume();
     if (_holdsFieldLock) {
       _holdsFieldLock = false;
       fieldRecorder.researchCaptureActive.value = false;

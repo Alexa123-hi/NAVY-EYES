@@ -5,6 +5,20 @@ etiquetas humanas. **No despliega nada:** el modelo no se usa en la app, no hay
 shadow mode ni WeightedPolicy, y SafetyRules sigue por encima de cualquier
 modelo. Estado de los datos: dataset real 0 hasta grabar y anotar las sesiones.
 
+## Antes de cada captura
+
+- No grabar mientras el teléfono carga ni por encima de estado térmico 2.
+- Si se calienta, dejarlo enfriar 2–3 minutos entre sesiones.
+- Batería por encima de 40 % al empezar.
+- No salir de la app ni cambiar de aplicación durante una captura: la sesión se
+  detiene, y con poca memoria Android puede cerrar la app en segundo plano.
+
+Para ver el estado térmico con el teléfono conectado:
+
+```powershell
+adb shell "dumpsys thermalservice | grep 'Thermal Status'"
+```
+
 ## 1. Pipeline
 
 Desde `navi_eyes/`, con Python 3.10 (numpy y matplotlib):

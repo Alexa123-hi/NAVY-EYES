@@ -342,10 +342,12 @@ class ResearchStore {
   Future<void> writeCaptureConditions(
     String id, {
     required bool fieldRecorderActive,
+    required bool voiceListeningPaused,
     String buildId = researchBuildId,
   }) => _newJson(_conditionsPath(id), {
     'session_id': id,
     'traffic_light_field_recorder_active_at_start': fieldRecorderActive,
+    'voice_listening_paused': voiceListeningPaused,
     'app_build_id': buildId,
   });
 

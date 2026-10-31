@@ -231,9 +231,12 @@ un build release no está implementada.
 ## 8. Frecuencia de captura (~1 Hz)
 
 `ResearchController` muestrea con un `Timer.periodic` de 1 s y descarta una
-muestra si la anterior fue hace menos de 1 s, así que la captura es ≤ 1 Hz por
-diseño. El grabador de recortes de semáforo no toca ese temporizador; apagado,
-solo añade una comprobación booleana por semáforo clasificado.
+muestra si la anterior fue hace menos de 900 ms (`minimumSampleGapUs`): el margen
+absorbe la imprecisión del temporizador sin duplicar filas en el mismo segundo.
+Con el mínimo anterior de 1 s, los ticks que llegaban unos ms antes se perdían y el
+S24 FE capturaba 0,61 filas/s, con intervalos de 1 o 2 s (build `00a2bc5`). El
+grabador de recortes de semáforo no toca ese temporizador; apagado, solo añade una
+comprobación booleana por semáforo clasificado.
 
 `python -m navi_dataset report EXPORT` incluye `capture_rate` por sesión:
 `records`, `duration_s`, `records_per_second` y los intervalos entre filas

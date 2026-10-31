@@ -504,6 +504,7 @@ void main() {
     await store.writeCaptureConditions(
       'session',
       fieldRecorderActive: false,
+      voiceListeningPaused: true,
       buildId: 'abc123',
     );
     final c = await store.captureConditions('session');
