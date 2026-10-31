@@ -119,6 +119,12 @@ con «PILOTO» y el número de segmentos humanos.
   a una persona con discapacidad visual. Eso requiere evaluación con usuarios.
 - Comparar varios modelos con los mismos pocos grupos favorece el azar: no elegir
   un ganador por diferencias pequeñas.
+- Los marcadores de eventos son visibles durante la anotación, sin abrir la
+  evidencia, y no cuentan en `evidence_consulted`. Pueden influir en el juicio del
+  anotador; esa influencia no se mide.
+- Cada grupo es un tipo de escenario, así que la validación mide la generalización
+  a **tipos de escenario no vistos**, no a otra sesión del mismo tipo. Con a lo sumo
+  8 grupos, los intervalos serán anchos.
 
 ## 5. Cómo reportarlo
 
