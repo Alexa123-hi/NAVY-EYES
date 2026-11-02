@@ -6,7 +6,6 @@ const depthGridFactor = 7;
 
 /// Reduce un mapa inverse-depth por bloques de [factor]x[factor] (media).
 ///
-/// Debe llamarse antes de [summarizeRelativeDepth], que reordena el buffer.
 /// Un bloque con algún valor no finito produce NaN: la celda queda inválida en
 /// vez de rellenarse con un valor ficticio. Los bloques del borde pueden ser
 /// parciales cuando la dimensión no es múltiplo de [factor].

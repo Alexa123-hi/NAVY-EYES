@@ -239,7 +239,6 @@ _DepthSummaryWorkResult _summarizeDepthOutput(
   ({Float32List values, int width, int height}) output,
 ) {
   final watch = Stopwatch()..start();
-  // Primero el mapa reducido: el resumen reordena el buffer con quickselect.
   final grid = downsampleDepthMap(
     output.values,
     width: output.width,

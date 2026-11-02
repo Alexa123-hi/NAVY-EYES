@@ -47,7 +47,7 @@ const researchFingerprintSources = <String, List<String>>{
 const researchModelVersions = <String, String>{
   'yolo': 'e6fa575ec748028527561db8ad70fcc8923bed0993e54641ad88429074383ed2',
   'color': 'f16830644547d874a07082de72a0226bca42641203cb79f7aa365dd37e423631',
-  'depth': 'db65c903a539026150fb35986bd37e4b37bd5b1b13e40d3bbc1c184962056455',
+  'depth': 'f6a9f300ec5289406c9a503e88529fce1064683379fff12e373104a53c8838e1',
   'segmentation':
       '1f2c6a6d607df46f0a64369333289ba75f4bc586db47385e9d3ca5ef5c648dbc',
   'navigation':

@@ -28,8 +28,8 @@ class DepthSummaryValues {
 /// Resume inverse-depth en tercios verticales del frame.
 ///
 /// Usa la mediana por región y percentiles globales 5/95 para evitar que un
-/// único píxel extremo domine la escala relativa. El buffer puede reordenarse:
-/// el mapa crudo se descarta después del resumen y no se expone a la UI.
+/// único píxel extremo domine la escala relativa. No modifica [values]: en el
+/// teléfono la salida del canal nativo llega de solo lectura.
 DepthSummaryValues summarizeRelativeDepth(
   Float32List values, {
   required int width,
@@ -43,6 +43,7 @@ DepthSummaryValues summarizeRelativeDepth(
   final leftValues = Float32List(leftEnd * height);
   final frontValues = Float32List((frontEnd - leftEnd) * height);
   final rightValues = Float32List((width - frontEnd) * height);
+  final allValues = Float32List(values.length);
   var leftIndex = 0;
   var frontIndex = 0;
   var rightIndex = 0;
@@ -57,6 +58,7 @@ DepthSummaryValues summarizeRelativeDepth(
     if (value < minimum) minimum = value;
     if (value > maximum) maximum = value;
     sum += value;
+    allValues[index] = value;
     final x = index % width;
     if (x < leftEnd) {
       leftValues[leftIndex++] = value;
@@ -67,10 +69,10 @@ DepthSummaryValues summarizeRelativeDepth(
     }
   }
 
-  // El mapa ya no se necesita después del resumen: quickselect puede
-  // reordenarlo y evita cuatro ordenamientos O(n log n) y List<double> boxed.
-  final robustLow = _percentileInPlace(values, 0.05);
-  final robustHigh = _percentileInPlace(values, 0.95);
+  // Quickselect reordena copias propias y evita cuatro ordenamientos
+  // O(n log n) y List<double> boxed.
+  final robustLow = _percentileInPlace(allValues, 0.05);
+  final robustHigh = _percentileInPlace(allValues, 0.95);
   final range = robustHigh - robustLow;
   double normalize(double value) {
     if (range.abs() <= 1e-12) return 0.5;

@@ -139,6 +139,24 @@ void main() {
       );
     });
 
+    test('acepta un mapa de solo lectura y no lo modifica', () {
+      // En el teléfono la salida del canal nativo llega de solo lectura.
+      final values = Float32List.fromList(
+        List<double>.generate(12 * 9, (index) => ((index * 17) % 31) / 7),
+      );
+      final original = Float32List.fromList(values);
+      final expected = _referenceSummary(values, width: 12, height: 9);
+      final actual = summarizeRelativeDepth(
+        values.asUnmodifiableView(),
+        width: 12,
+        height: 9,
+      );
+      expect(values, original);
+      expect(actual.robustLow, closeTo(expected.robustLow, 1e-7));
+      expect(actual.robustHigh, closeTo(expected.robustHigh, 1e-7));
+      expect(actual.front, closeTo(expected.front, 1e-7));
+    });
+
     test('quickselect conserva percentiles y medianas de referencia', () {
       final values = Float32List.fromList(
         List<double>.generate(12 * 9, (index) => ((index * 17) % 31) / 7),
