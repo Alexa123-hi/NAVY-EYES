@@ -34,6 +34,7 @@ import '../theme/app_theme.dart';
 import '../services/voice/voice_assistant.dart';
 import '../services/voice/object_words.dart';
 import '../services/voice/voice_commands.dart';
+import '../widgets/motion.dart';
 import '../widgets/navi_components.dart';
 import '../widgets/voice_orb.dart';
 import '../widgets/voice_screen.dart';
@@ -797,18 +798,61 @@ String _capitalized(String text) =>
 /// Panel de abajo con el alto del panel de Ethan reservado debajo, fuera del
 /// desplazamiento: Ethan aparece encima mientras habla o escucha y antes
 /// tapaba lo último (p. ej. «Mapa para acompañantes»).
-class _AboveVoicePanel extends StatelessWidget {
+///
+/// El espacio solo se reserva mientras Ethan ocupa el borde
+/// ([VoicePanel.occupies]); si no, quedaba una franja vacía. Se suelta
+/// cuando el panel ya se escondió, para que no tape nada al irse.
+class _AboveVoicePanel extends StatefulWidget {
   const _AboveVoicePanel({required this.child});
 
   final Widget child;
+
+  /// El panel espera [VoicePanel.hideDelay] y tarda en bajar.
+  static const release = Duration(milliseconds: 1500 + 360);
+
+  @override
+  State<_AboveVoicePanel> createState() => _AboveVoicePanelState();
+}
+
+class _AboveVoicePanelState extends State<_AboveVoicePanel> {
+  bool _reserved = false;
+  Timer? _release;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final voice = VoiceScope.maybeOf(context);
+    if (voice != null && VoicePanel.occupies(voice)) {
+      _release?.cancel();
+      _release = null;
+      _reserved = true;
+    } else if (_reserved && _release == null) {
+      _release = Timer(_AboveVoicePanel.release, () {
+        _release = null;
+        if (mounted) setState(() => _reserved = false);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _release?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Flexible(child: child),
-      const SizedBox(height: VoicePanel.overlap),
+      Flexible(child: widget.child),
+      AnimatedContainer(
+        duration: Motion.enabled(context)
+            ? const Duration(milliseconds: 300)
+            : Duration.zero,
+        curve: Curves.easeOut,
+        height: _reserved ? VoicePanel.overlap : 0,
+      ),
     ],
   );
 }

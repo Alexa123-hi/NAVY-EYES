@@ -287,6 +287,19 @@ class VoicePanel extends StatefulWidget {
   /// pantallas dejan este espacio al final para que nada quede debajo.
   static const overlap = _VoicePanelContent.minHeight + 2 * 2.5 + 12;
 
+  /// El panel quiere estar a la vista: Ethan habla, piensa o escucha en
+  /// primer plano (sin contar la pausa antes de esconderse).
+  static bool shows(VoiceAssistant voice) => switch (voice.activity) {
+    VoiceActivity.speaking || VoiceActivity.thinking => true,
+    VoiceActivity.listening => !voice.listeningInBackground,
+    VoiceActivity.idle => false,
+  };
+
+  /// Algo de Ethan ocupa el borde de abajo: el panel o, sin escucha
+  /// continua, el botón de micrófono.
+  static bool occupies(VoiceAssistant voice) =>
+      voice.dockVisible && (!voice.handsFree || shows(voice));
+
   @override
   State<VoicePanel> createState() => _VoicePanelState();
 }
@@ -314,15 +327,7 @@ class _VoicePanelState extends State<VoicePanel> with TickerProviderStateMixin {
     _pulse += (target - _pulse) * rate;
   }
 
-  bool get _wanted {
-    final voice = widget.voice;
-    if (!widget.enabled) return false;
-    return switch (voice.activity) {
-      VoiceActivity.speaking || VoiceActivity.thinking => true,
-      VoiceActivity.listening => !voice.listeningInBackground,
-      VoiceActivity.idle => false,
-    };
-  }
+  bool get _wanted => widget.enabled && VoicePanel.shows(widget.voice);
 
   @override
   void initState() {
