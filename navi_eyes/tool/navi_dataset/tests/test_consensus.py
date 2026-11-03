@@ -80,6 +80,20 @@ class ConsensusTest(unittest.TestCase):
     def test_one_final_is_not_enough(self):
         self.assertEqual(resolve([ann("a", "G1", "PA", labels(0.5))]).status, "INSUFFICIENT_ANNOTATORS")
 
+    def test_single_annotator_mode_is_opt_in(self):
+        a = ann("a", "G1", "PA", labels(0.5, object_urgency=0.75))
+        d = resolve_segment("G1", [a], [], single_annotator=True)
+        self.assertEqual(d.status, "SINGLE_ANNOTATOR")
+        self.assertEqual(d.method, "single_annotator")
+        self.assertEqual(d.target, values(a))
+        self.assertEqual([f["annotation_id"] for f in d.finals], ["a"])
+        # Otra persona con una cabeza no FINAL: no se toma la FINAL sola.
+        pending = ann("b", "G1", "PB", labels(None), status="PENDING", reason="uncertain_recall")
+        self.assertEqual(resolve_segment("G1", [a, pending], [], single_annotator=True).status, "PENDING")
+        # Dos FINAL siguen las reglas de siempre.
+        b = ann("b", "G1", "PB", labels(0.5, object_urgency=0.75))
+        self.assertEqual(resolve_segment("G1", [a, b], [], single_annotator=True).status, "EXACT_AGREEMENT")
+
     def test_broken_chains_are_rejected(self):
         with self.assertRaises(DatasetError):
             resolve([ann("a", "G1", "PA", labels(0.5)), ann("b", "G1", "PB", labels(0.5), supersedes="a")])

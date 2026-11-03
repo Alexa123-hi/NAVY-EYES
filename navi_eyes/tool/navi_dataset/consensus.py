@@ -17,6 +17,9 @@ Reglas aprobadas:
   EXCLUDED → ADJUDICATED_EXCLUDED; si no hay → NEEDS_ADJUDICATION.
 - Quien tenga o haya tenido cualquier revisión en el segmento (FINAL, PENDING
   o EXCLUDED) y adjudique debe figurar como ANNOTATOR_EXCEPTION.
+- Solo con `single_annotator=True` (opt-in, fuera de las reglas aprobadas): un
+  segmento cuya única cabeza es una FINAL → SINGLE_ANNOTATOR (esos valores). El
+  acuerdo entre anotadores no se mide y hay que reportarlo.
 
 No confundir: una ANOTACIÓN EXCLUDED es el juicio de un anotador (se ignora si
 hay dos o más FINAL); una ADJUDICACIÓN EXCLUDED es la decisión formal sobre una
@@ -31,11 +34,12 @@ from .common import DISCREPANCY_THRESHOLD, EPSILON, TARGETS, DatasetError
 
 CONSENSUS_ALGORITHM = "navi_consensus_v2"
 
-ELIGIBLE = {"EXACT_AGREEMENT", "MEAN_AGREEMENT", "ADJUDICATED"}
+ELIGIBLE = {"EXACT_AGREEMENT", "MEAN_AGREEMENT", "ADJUDICATED", "SINGLE_ANNOTATOR"}
 METHOD = {
     "EXACT_AGREEMENT": "exact_agreement",
     "MEAN_AGREEMENT": "mean_agreement",
     "ADJUDICATED": "adjudicated",
+    "SINGLE_ANNOTATOR": "single_annotator",
 }
 SEGMENT_STATUSES = [
     "NO_ANNOTATIONS",
@@ -47,6 +51,7 @@ SEGMENT_STATUSES = [
     "NEEDS_ADJUDICATION",
     "ADJUDICATED",
     "ADJUDICATED_EXCLUDED",
+    "SINGLE_ANNOTATOR",
 ]
 
 
@@ -98,7 +103,7 @@ def values(item) -> list:
     return [item["targets"][t] for t in TARGETS]
 
 
-def resolve_segment(segment_id, annotations, adjudications) -> SegmentDecision:
+def resolve_segment(segment_id, annotations, adjudications, single_annotator=False) -> SegmentDecision:
     where = f"segmento {segment_id}"
     heads = _heads(annotations, "annotation_id", "supersedes_annotation_id", "annotator", where)
     decision = SegmentDecision(segment_id=segment_id, status="NO_ANNOTATIONS", heads=heads)
@@ -112,6 +117,12 @@ def resolve_segment(segment_id, annotations, adjudications) -> SegmentDecision:
         return decision
     finals = sorted((h for h in heads if h["status"] == "FINAL"), key=lambda h: h["annotator"])
     others = sorted((h for h in heads if h["status"] != "FINAL"), key=lambda h: h["annotator"])
+    if single_annotator and len(heads) == 1 and len(finals) == 1:
+        decision.status = "SINGLE_ANNOTATOR"
+        decision.finals = finals
+        decision.target = [float(v) for v in values(finals[0])]
+        decision.unused_adjudications = len(adjudication_heads)
+        return decision
     if len(finals) < 2:
         statuses = {h["status"] for h in others}
         decision.status = (
@@ -160,7 +171,7 @@ def resolve_segment(segment_id, annotations, adjudications) -> SegmentDecision:
     return decision
 
 
-def resolve_export(export) -> list:
+def resolve_export(export, single_annotator=False) -> list:
     """Una decisión por segmento de la exportación, en orden temporal."""
     by_segment = {s["segment_id"]: ([], []) for s in export.segments}
     for a in export.annotations:
@@ -168,6 +179,6 @@ def resolve_export(export) -> list:
     for a in export.adjudications:
         by_segment[a["segment_id"]][1].append(a)
     return [
-        resolve_segment(s["segment_id"], *by_segment[s["segment_id"]])
+        resolve_segment(s["segment_id"], *by_segment[s["segment_id"]], single_annotator)
         for s in export.segments
     ]

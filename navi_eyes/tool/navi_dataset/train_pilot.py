@@ -400,6 +400,7 @@ def train_pilot(dataset, out, labels=HUMAN, seed=20261030, reps=2000, weak_expor
         extra_x, extra_groups = load_unlabeled(weak_exports, groups_path, data)
     cv = run_cv(data, labels, extra_x, extra_groups)
     n_segments = len(set(data.segments.tolist()))
+    single_annotator = bool(data.manifest["consensus"].get("single_annotator"))
     overall = {m: errors(data.y, cv["predictions"][m], data.w) for m in MODELS}
     for offset, m in enumerate(MODELS):
         overall[m]["ci95_group_bootstrap"] = bootstrap_ci(
@@ -412,7 +413,13 @@ def train_pilot(dataset, out, labels=HUMAN, seed=20261030, reps=2000, weak_expor
         "notice": (
             f"PILOTO con {n_segments} segmentos humanos: resultados exploratorios, no una estimación "
             "del rendimiento del modelo ni evidencia para desplegarlo."
+            + (
+                " Modo de un solo anotador: el acuerdo entre anotadores NO se midió."
+                if single_annotator
+                else ""
+            )
         ),
+        "single_annotator": single_annotator,
         "label_source": label_source,
         "evaluated_against": HUMAN,
         "dataset_content_sha256": data.manifest["content_sha256"],
@@ -460,6 +467,8 @@ def write_figures(out: Path, metrics: dict, data: Data) -> list:
         print("AVISO: falta matplotlib; no se generaron figuras (usa py -3.10).", file=sys.stderr)
         return []
     stamp = f"PILOTO · {metrics['n_segments_human']} segmentos humanos · etiquetas: {metrics['label_source']}"
+    if metrics["single_annotator"]:
+        stamp += " · 1 anotador"
     short = [t.replace("_relevance", " rel.").replace("_urgency", " urg.") for t in TARGETS]
 
     def save(fig, name, title):
@@ -480,15 +489,17 @@ def write_figures(out: Path, metrics: dict, data: Data) -> list:
     ax.legend(fontsize=8)
     written.append(save(fig, "mae_por_target_baselines.png", "MAE por target y baseline"))
 
-    fig, ax = plt.subplots(figsize=(9, 4.5))
-    per = metrics["agreement"]["per_target"]
-    ax.bar(short, [per[t]["within_025"] or 0 for t in TARGETS], label="dentro de ±0,25")
-    ax.plot(short, [per[t]["mae"] or 0 for t in TARGETS], "o-", color="black", label="MAE entre anotadores")
-    ax.set_ylim(0, 1)
-    ax.tick_params(axis="x", rotation=20)
-    ax.legend()
-    written.append(save(fig, "acuerdo_anotadores.png",
-                        f"Acuerdo entre anotadores ({metrics['agreement']['adjudications']} adjudicaciones)"))
+    # Con un solo anotador no hay acuerdo que dibujar: la figura se omite.
+    if not metrics["single_annotator"]:
+        fig, ax = plt.subplots(figsize=(9, 4.5))
+        per = metrics["agreement"]["per_target"]
+        ax.bar(short, [per[t]["within_025"] or 0 for t in TARGETS], label="dentro de ±0,25")
+        ax.plot(short, [per[t]["mae"] or 0 for t in TARGETS], "o-", color="black", label="MAE entre anotadores")
+        ax.set_ylim(0, 1)
+        ax.tick_params(axis="x", rotation=20)
+        ax.legend()
+        written.append(save(fig, "acuerdo_anotadores.png",
+                            f"Acuerdo entre anotadores ({metrics['agreement']['adjudications']} adjudicaciones)"))
 
     fig, axes = plt.subplots(2, 3, figsize=(10, 5.5), sharex=True, sharey=True)
     first = {s: i for i, s in reversed(list(enumerate(data.segments.tolist())))}

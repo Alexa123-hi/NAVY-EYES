@@ -76,11 +76,11 @@ def validate_row(row):
         raise DatasetError(f"{row['row_id']}: split desconocido.")
 
 
-def build_rows(exports, groups):
+def build_rows(exports, groups, single_annotator=False):
     """Filas de los segmentos con target final, en orden (sesión, tiempo)."""
     rows = []
     for export in sorted(exports, key=lambda e: e.pseudonym):
-        decisions = {d.segment_id: d for d in resolve_export(export)}
+        decisions = {d.segment_id: d for d in resolve_export(export, single_annotator)}
         for segment in export.segments:
             decision = decisions[segment["segment_id"]]
             if not decision.eligible:
@@ -166,6 +166,7 @@ def build_dataset(
     no_split=False,
     allow_mixed_model_versions=False,
     require_extractor_sha256=None,
+    single_annotator=False,
     now=None,
 ):
     out = Path(out_dir)
@@ -175,7 +176,7 @@ def build_dataset(
     if not exports:
         raise DatasetError("0 real samples: no hay exportaciones para construir un dataset.")
     groups = load_groups(groups_path, exports)
-    rows = build_rows(exports, groups)
+    rows = build_rows(exports, groups, single_annotator)
     if not rows:
         raise DatasetError("0 filas entrenables: ningún segmento tiene un target final.")
     split = None
@@ -193,7 +194,7 @@ def build_dataset(
     files = {}
     for name in (SPLITS if split else ("unsplit",)):
         files[f"rows/{name}.jsonl"] = write_jsonl(out / "rows" / f"{name}.jsonl", [r for r in rows if r["split"] == name])
-    report = quality_report(exports, groups, rows)
+    report = quality_report(exports, groups, rows, single_annotator)
     files["quality_report.json"] = write_canonical(out / "quality_report.json", report)
     for table in write_report_tables(report, exports, out / "tables"):
         files[f"tables/{table}"] = sha256_file(out / "tables" / table)
@@ -250,7 +251,14 @@ def build_dataset(
                 "max-min > 0.25 on any target -> adjudicated (RESOLVED) / excluded (adjudication EXCLUDED) "
                 "/ not trainable (none or stale)",
                 "evidence_consulted is audit metadata only: never used for consensus, weights or split",
-            ],
+            ]
+            + (
+                ["single_annotator mode (opt-in): one FINAL as the only head -> single_annotator; "
+                 "inter-annotator agreement NOT measured"]
+                if single_annotator
+                else []
+            ),
+            **({"single_annotator": True} if single_annotator else {}),
         },
         "sample_weight": {
             "algorithm": SAMPLE_WEIGHT_ALGORITHM,

@@ -40,6 +40,7 @@ Se detiene con un mensaje claro si:
 | No hay teléfono | Conectarlo y autorizar la depuración USB |
 | Sesiones sin sellar | Revisarlas; `--allow-unsealed` sigue sin ellas |
 | Segmentos sin anotación completa | Terminar y **volver a exportar** (`--allow-incomplete` los ignora) |
+| Un solo anotador por segmento | `--single-annotator` (ver abajo) |
 | Menos de 3 leakage groups | Grabar más escenarios distintos |
 | Cambió el manifest respecto al build congelado | No mezclar: revisar el cambio |
 
@@ -52,6 +53,16 @@ adb shell run-as com.navieyes.navi_eyes rm -rf no_backup/fusion_exports
 
 (borra solo copias derivadas; las sesiones originales quedan intactas). Luego
 «Exportar todas las sesiones selladas».
+
+### Un solo anotador (`--single-annotator`)
+
+Fuera de las reglas aprobadas de consenso y solo si se pide: un segmento cuya
+única anotación vigente es una FINAL usa esos valores como target
+(`single_annotator`). Si otra persona dejó una PENDING o EXCLUDED, no se toma; con
+dos o más FINAL se aplica el consenso normal. El acuerdo entre anotadores **no se
+mide**: `metrics.json` y `dataset_manifest.json` lo marcan, las figuras llevan
+«1 anotador» y no se genera `acuerdo_anotadores.png`. Hay que reportarlo como
+limitación: sin acuerdo no hay techo práctico con el que comparar el error.
 
 ### Qué sesiones entran
 

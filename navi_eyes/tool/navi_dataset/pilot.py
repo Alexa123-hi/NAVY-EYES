@@ -102,9 +102,9 @@ def select(export, frozen: dict) -> Selection:
     return Selection(export, SCENARIO_GROUPS[prefix], None)
 
 
-def incomplete_segments(export) -> list:
+def incomplete_segments(export, single_annotator=False) -> list:
     """(segmento, estado) de los segmentos que faltan por anotar o adjudicar."""
-    return [(d.segment_id, d.status) for d in resolve_export(export) if d.status in INCOMPLETE]
+    return [(d.segment_id, d.status) for d in resolve_export(export, single_annotator) if d.status in INCOMPLETE]
 
 
 def groups_document(selections, existing=None) -> dict:

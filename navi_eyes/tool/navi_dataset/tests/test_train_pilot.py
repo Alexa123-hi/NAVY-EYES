@@ -363,7 +363,8 @@ class PipelineTest(Base):
                 Path(__file__).resolve().parents[3] / "docs" / "FUSION_FEATURE_MANIFEST.json"),
         }) + "\n```\n", encoding="utf-8")
         base = dict(exports=self.root / "exports", work=self.root / "work", results=self.root / "results", frozen=doc,
-                    labels="human", seed=1, date="2026-10-30", allow_unsealed=False, allow_incomplete=False)
+                    labels="human", seed=1, date="2026-10-30", allow_unsealed=False, allow_incomplete=False,
+                    single_annotator=False)
         return Namespace(**{**base, **overrides})
 
     def test_no_phone_stops(self):
@@ -420,6 +421,32 @@ class PipelineTest(Base):
         self.assertEqual(sorted(e["scenario_id"] for e in excluded), ["pilot_corridor_01", "prueba_frecuencia_01"])
         # Repetir con sesiones nuevas conserva leakage_groups.json.
         pilot_pipeline.run(self.args(), log=lambda _: None)
+
+    def test_single_annotator_mode_is_opt_in_and_reported(self):
+        for i, s in enumerate(SCENARIOS):
+            synth.write_export(
+                self.root / "exports", f"S{i:016d}", records=8, scenario=s, build_id=BUILD,
+                segments=(("G1", 0, 4_000_000), ("G2", 4_000_000, 8_500_000)),
+                annotations=(synth.ann("a1", "G1", "PA", synth.labels(0.5, object_relevance=0.25 * (i % 4))),
+                             synth.ann("a2", "G2", "PA", synth.labels(0.25))),
+            )
+        with self.assertRaisesRegex(pilot_pipeline.PipelineStop, "INSUFFICIENT_ANNOTATORS"):
+            pilot_pipeline.run(self.args(), log=lambda _: None)
+        log = []
+        out = pilot_pipeline.run(self.args(single_annotator=True), log=log.append)
+        self.assertIn("un solo anotador", "\n".join(log))
+        metrics = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
+        self.assertTrue(metrics["single_annotator"])
+        self.assertIn("NO se midió", metrics["notice"])
+        self.assertEqual(metrics["n_segments_human"], 8)
+        self.assertEqual(metrics["agreement"]["segments_by_method"], {"single_annotator": 8})
+        self.assertEqual(metrics["agreement"]["per_target"]["object_urgency"]["pairs"], 0)
+        self.assertNotIn("acuerdo_anotadores.png", metrics.get("figures", []))
+        report = json.loads((out / "quality_report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["targets_by_method"]["single_annotator"], 8)
+        dataset = next((self.root / "work").glob("dataset_*"))
+        manifest = json.loads((dataset / "dataset_manifest.json").read_text(encoding="utf-8"))
+        self.assertTrue(manifest["consensus"]["single_annotator"])
 
 
 if __name__ == "__main__":

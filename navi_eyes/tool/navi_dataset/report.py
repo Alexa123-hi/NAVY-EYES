@@ -89,9 +89,9 @@ def capture_rate(export) -> dict:
     }
 
 
-def quality_report(exports, groups=None, rows=None) -> dict:
+def quality_report(exports, groups=None, rows=None, single_annotator=False) -> dict:
     """[rows] son las filas entrenables ya construidas (si las hay)."""
-    decisions = {e.pseudonym: resolve_export(e) for e in exports}
+    decisions = {e.pseudonym: resolve_export(e, single_annotator) for e in exports}
     segment_status = Counter({s: 0 for s in SEGMENT_STATUSES})
     origins = Counter()
     event_labels = Counter()
@@ -173,10 +173,13 @@ def quality_report(exports, groups=None, rows=None) -> dict:
             "exact_agreement": segment_status["EXACT_AGREEMENT"],
             "mean_agreement": segment_status["MEAN_AGREEMENT"],
             "adjudicated": segment_status["ADJUDICATED"],
+            "single_annotator": segment_status["SINGLE_ANNOTATOR"],
         },
         "adjudicator_exceptions": exceptions,
         "unused_adjudications": unused,
-        "eligible_segments": sum(segment_status[s] for s in ("EXACT_AGREEMENT", "MEAN_AGREEMENT", "ADJUDICATED")),
+        "eligible_segments": sum(
+            segment_status[s] for s in ("EXACT_AGREEMENT", "MEAN_AGREEMENT", "ADJUDICATED", "SINGLE_ANNOTATOR")
+        ),
         "trainable_rows": len(rows),
         "target_distribution": distribution,
         "source_availability": availability,

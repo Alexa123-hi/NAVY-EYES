@@ -99,7 +99,17 @@ def pull_exports(work: Path, adb=run_adb) -> Path:
     target.mkdir(parents=True)
     try:
         with tarfile.open(tar_path) as tar:
-            tar.extractall(target, filter="data")
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(target, filter="data")
+            else:
+                # Python 3.10 < 3.10.12 no tiene filter: solo archivos y carpetas
+                # con rutas relativas que queden dentro de target.
+                root = target.resolve()
+                for member in tar.getmembers():
+                    inside = (root / member.name).resolve()
+                    if not (member.isfile() or member.isdir()) or root not in (inside, *inside.parents):
+                        raise PipelineStop(f"Exportación con una entrada no permitida: {member.name}")
+                tar.extractall(target)
     except tarfile.TarError as error:
         raise PipelineStop("No hay exportaciones en el teléfono: usa «Exportar todas las sesiones selladas».") from error
     return target
@@ -120,7 +130,7 @@ def split_exports(paths, frozen, log=print) -> tuple:
     return [s for s in selections if s.included], selections
 
 
-def check_ready(included, allow_incomplete=False, log=print) -> None:
+def check_ready(included, allow_incomplete=False, log=print, single_annotator=False) -> None:
     if not included:
         raise PipelineStop("Ninguna sesión es del build congelado: no hay nada para el dataset.")
     problems = []
@@ -128,7 +138,10 @@ def check_ready(included, allow_incomplete=False, log=print) -> None:
         scenario = s.export.session.get("scenario_id")
         if not s.export.segments:
             problems.append(f"{scenario}: sin segmentos")
-        problems += [f"{scenario}: segmento {seg} en {status}" for seg, status in incomplete_segments(s.export)]
+        problems += [
+            f"{scenario}: segmento {seg} en {status}"
+            for seg, status in incomplete_segments(s.export, single_annotator)
+        ]
     if problems:
         text = "\n  - ".join(problems)
         if not allow_incomplete:
@@ -183,7 +196,9 @@ def run(args, adb=run_adb, log=print) -> Path:
             log(f"AVISO {len(missing)} sesión(es) sellada(s) sin exportar: usa «Exportar todas las sesiones selladas».")
     log("verify-export…")
     included, selections = split_exports(find_exports(exports_dir), frozen, log)
-    check_ready(included, args.allow_incomplete, log)
+    if args.single_annotator:
+        log("AVISO modo de un solo anotador: el acuerdo entre anotadores no se mide.")
+    check_ready(included, args.allow_incomplete, log, args.single_annotator)
     groups_path = work / "leakage_groups.json"
     write_groups(groups_path, included)
     dataset = work / f"dataset_{args.date}"
@@ -191,14 +206,15 @@ def run(args, adb=run_adb, log=print) -> Path:
         shutil.rmtree(dataset)
     log("build…")
     paths = [s.export.path for s in included]
-    build_dataset(paths, groups_path, dataset, no_split=True, require_extractor_sha256=frozen["extractor_sha256"])
+    build_dataset(paths, groups_path, dataset, no_split=True, require_extractor_sha256=frozen["extractor_sha256"],
+                  single_annotator=args.single_annotator)
     log("verify-dataset…")
     verify_dataset(dataset)
     results = Path(args.results) / f"pilot_{args.date}"
     results.mkdir(parents=True, exist_ok=True)
     log("report…")
     exports = [s.export for s in included]
-    report = quality_report(exports, {s.export.pseudonym: s.group for s in included})
+    report = quality_report(exports, {s.export.pseudonym: s.group for s in included}, single_annotator=args.single_annotator)
     (results / "quality_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + "\n",
                                                  encoding="utf-8")
     write_report_tables(report, exports, results / "tables")
@@ -231,6 +247,8 @@ def main(argv=None) -> int:
     parser.add_argument("--date", default=date.today().isoformat())
     parser.add_argument("--allow-unsealed", action="store_true")
     parser.add_argument("--allow-incomplete", action="store_true")
+    parser.add_argument("--single-annotator", action="store_true",
+                        help="aceptar una sola FINAL por segmento (el acuerdo entre anotadores no se mide)")
     args = parser.parse_args(argv)
     try:
         run(args)
