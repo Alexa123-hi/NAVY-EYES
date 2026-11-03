@@ -4,12 +4,15 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -164,6 +167,7 @@ class WakeWordListener(private val context: Context) : EventChannel.StreamHandle
             record.release()
             return
         }
+        val headset = useHeadsetMic(record)
         val session = record.audioSessionId
         val echo = if (AcousticEchoCanceler.isAvailable()) {
             AcousticEchoCanceler.create(session)?.apply { enabled = true }
@@ -177,7 +181,7 @@ class WakeWordListener(private val context: Context) : EventChannel.StreamHandle
         Log.i(
             TAG,
             "escuchando: eco=${echo?.enabled == true} ruido=${noise?.enabled == true} " +
-                "ganancia=${gain?.enabled == true}",
+                "ganancia=${gain?.enabled == true} audífonos=$headset",
         )
         running = true
         thread = Thread({
@@ -217,6 +221,7 @@ class WakeWordListener(private val context: Context) : EventChannel.StreamHandle
                 } catch (_: Throwable) {
                 }
                 record.release()
+                if (headset) releaseHeadsetMic()
                 echo?.release()
                 noise?.release()
                 gain?.release()
@@ -224,6 +229,36 @@ class WakeWordListener(private val context: Context) : EventChannel.StreamHandle
                 free.close()
             }
         }, "NAVI-EYES-Wake").apply { start() }
+    }
+
+    /**
+     * Con audífonos Bluetooth conectados se escucha por su micrófono, que está
+     * junto a la boca y oye menos la lluvia o la calle. Sin audífonos queda el
+     * del teléfono, como antes.
+     */
+    private fun useHeadsetMic(record: AudioRecord): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val audio = context.getSystemService(AudioManager::class.java) ?: return false
+        val output = audio.availableCommunicationDevices
+            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } ?: return false
+        val input = audio.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+        return try {
+            if (!audio.setCommunicationDevice(output)) return false
+            input?.let { record.preferredDevice = it }
+            true
+        } catch (error: Throwable) {
+            Log.w(TAG, "no se pudo usar el micrófono de los audífonos", error)
+            false
+        }
+    }
+
+    private fun releaseHeadsetMic() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        try {
+            context.getSystemService(AudioManager::class.java)?.clearCommunicationDevice()
+        } catch (_: Throwable) {
+        }
     }
 
     private fun emitResult(json: String, free: Boolean) {

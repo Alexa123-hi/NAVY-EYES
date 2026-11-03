@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Órdenes de voz al asistente (botón «Hablar con Navi»). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Micrófono de audífonos Bluetooth para escuchar a Ethan (speech_to_text). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <uses-feature
         android:name="android.hardware.camera.any"
