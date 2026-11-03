@@ -192,6 +192,56 @@ void main() {
     expect(alert!.trackId, 2);
   });
 
+  test('personas, animales y vehículos a un lado no se avisan; un vehículo '
+      'que se acerca por un lado sí', () {
+    const side = Rect.fromLTRB(0.05, 0.5, 0.3, 0.95);
+    for (final label in ['person', 'dog', 'cat', 'car', 'motorcycle']) {
+      expect(
+        _evaluate(HazardAlertManager(), [
+          _object(label: label, box: side, inPath: false),
+        ], 0),
+        isNull,
+        reason: label,
+      );
+    }
+    final coming = _evaluate(HazardAlertManager(), [
+      _object(label: 'car', box: side, inPath: false, trend: _approaching),
+    ], 0);
+    expect(coming?.message, contains('a tu izquierda'));
+    // Una persona o un perro que se acercan por un lado: no.
+    for (final label in ['person', 'dog']) {
+      expect(
+        _evaluate(HazardAlertManager(), [
+          _object(label: label, box: side, inPath: false, trend: _approaching),
+        ], 0),
+        isNull,
+        reason: label,
+      );
+    }
+    // En el camino, aunque el recuadro quede a un lado: sí.
+    expect(
+      _evaluate(HazardAlertManager(), [_object(label: 'dog', box: side)], 0),
+      isNotNull,
+    );
+  });
+
+  test('un obstáculo grande a un lado no se avisa, ni aunque parezca '
+      'acercarse; en el camino sí', () {
+    const side = Rect.fromLTRB(0.05, 0.5, 0.3, 0.95);
+    for (final trend in [_noTrend, _approaching]) {
+      expect(
+        _evaluate(HazardAlertManager(), [
+          _object(label: 'bench', box: side, inPath: false, trend: trend),
+        ], 0),
+        isNull,
+      );
+    }
+    expect(
+      _evaluate(HazardAlertManager(), [_object(label: 'bench')], 0),
+      isNotNull,
+    );
+  });
+
   group('prioridades P0 / P1', () {
     HazardLevel levelOf(MobilityObject object) {
       final snapshot = MobilitySnapshot(

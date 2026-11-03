@@ -1,3 +1,4 @@
+import '../../models/detected_object.dart';
 import '../mobility/mobility_perception.dart';
 import '../mobility/object_proximity.dart';
 import '../mobility/object_tracker.dart';
@@ -135,6 +136,45 @@ bool announcesOnAppearance(String label) =>
     isHighPriorityObject(label) ||
     (isMobilityRelevant(label) &&
         defaultHazardClassGroups[label] == HazardClassGroup.animal);
+
+/// Personas, animales y vehículos (también bicicletas y patinetas): a un lado
+/// no se avisan ni se narran; solo si estorban el camino ([inWalkingPath]).
+/// Un vehículo o una bicicleta que se acerca por un lado sí se avisa
+/// ([sideObjectWorthAlert]). Se describen si la persona pregunta qué hay.
+bool onlyWhenInPath(String label) => switch (defaultHazardClassGroups[label]) {
+  HazardClassGroup.person ||
+  HazardClassGroup.animal ||
+  HazardClassGroup.motorVehicle ||
+  HazardClassGroup.microMobility => true,
+  _ => false,
+};
+
+/// El objeto toca el corredor de marcha (o, si no se sabe, está al frente).
+bool inWalkingPath(MobilityObject object) =>
+    object.corridor.contactInCorridor ??
+    object.object.horizontalPosition == HorizontalPosition.center;
+
+/// La proximidad o el tamaño en pantalla dicen que se acerca.
+bool isApproaching(MobilityObject object) =>
+    object.track.proximityTrend.direction ==
+        TrendDirection.approachingEstimate ||
+    object.track.areaTrend.direction == TrendDirection.approachingEstimate;
+
+/// ¿Se puede avisar este objeto por su posición? Personas, animales,
+/// vehículos y obstáculos grandes de la calle (banca, hidrante…) solo si
+/// estorban el camino, salvo un vehículo o bicicleta que se acerca por un
+/// lado; lo demás, siempre. Un obstáculo grande no se mueve: a un lado nunca
+/// estorbará, pero la narración sí lo nombra para orientarse.
+bool sideObjectWorthAlert(MobilityObject object) {
+  final label = object.object.label;
+  final group = defaultHazardClassGroups[label];
+  final pathOnly =
+      onlyWhenInPath(label) || group == HazardClassGroup.largeObstacle;
+  if (!pathOnly || inWalkingPath(object)) return true;
+  return (group == HazardClassGroup.motorVehicle ||
+          group == HazardClassGroup.microMobility) &&
+      isApproaching(object);
+}
 
 /// Todas las etiquetas COCO que el filtro no descarta (KEEP y PENDING).
 const defaultHazardClassGroups = <String, HazardClassGroup>{

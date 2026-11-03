@@ -316,7 +316,8 @@ class HazardAlertManager {
       final a = assessments[i];
       if (a.status != HazardStatus.evaluated ||
           a.level != HazardLevel.danger ||
-          !isMobilityRelevant(snapshot.objects[i].object.label)) {
+          !isMobilityRelevant(snapshot.objects[i].object.label) ||
+          !sideObjectWorthAlert(snapshot.objects[i])) {
         continue;
       }
       final previous = _trackAlerts[a.trackId];
@@ -429,11 +430,7 @@ class HazardAlertManager {
   /// acerca; lejos no, o en una acera concurrida Ethan no pararía de hablar.
   bool _personAhead(MobilityObject object) {
     final proximity = object.proximity.proximity ?? 0;
-    final approaching =
-        object.track.proximityTrend.direction ==
-            TrendDirection.approachingEstimate ||
-        object.track.areaTrend.direction == TrendDirection.approachingEstimate;
-    return proximity >= config.personAheadProximity || approaching;
+    return proximity >= config.personAheadProximity || isApproaching(object);
   }
 
   /// P1 de objetos: un vehículo o bicicleta, o un obstáculo grande de la
@@ -456,6 +453,7 @@ class HazardAlertManager {
               !isHighPriorityObject(label) ||
               // Sin profundidad no se sabe si está cerca: nunca se avisa.
               !object.proximity.isValid ||
+              !sideObjectWorthAlert(object) ||
               (label == 'person' && !_personAhead(object)))) {
         continue;
       }
@@ -678,11 +676,7 @@ String approachingAlertMessage(
 ]) {
   final name = spokenObjectName(object.object, layout);
   final where = _whereOf(object.object.horizontalPosition);
-  final approaching =
-      object.track.proximityTrend.direction ==
-          TrendDirection.approachingEstimate ||
-      object.track.areaTrend.direction == TrendDirection.approachingEstimate;
-  return approaching
+  return isApproaching(object)
       ? 'Atención, $name acercándose $where.'
       : 'Atención, $name $where.';
 }

@@ -21,6 +21,7 @@ MobilityObject _object(
   int trackId = 1,
   bool confirmed = true,
   double proximity = 0.3,
+  bool? inPath,
 }) => MobilityObject(
   track: TrackedObject(
     trackId: trackId,
@@ -43,10 +44,11 @@ MobilityObject _object(
     generation: 1,
     now: epoch,
   ),
-  corridor: const CorridorOverlap(
+  // Lo del centro pisa el corredor de marcha; lo de los lados, no.
+  corridor: CorridorOverlap(
     boxFraction: 0,
     corridorFraction: 0,
-    contactInCorridor: false,
+    contactInCorridor: inPath ?? (box.center.dx > 0.33 && box.center.dx < 0.67),
   ),
 );
 
@@ -77,9 +79,25 @@ void main() {
       _object('person', _center, trackId: 1, proximity: 0.9),
       _object('dog', _right, trackId: 3),
     ], 0);
+    // El perro a un lado no se narra: solo si preguntan qué hay.
+    expect(text, 'Al frente: persona cerca. A tu izquierda: silla.');
+  });
+
+  test('personas, animales y vehículos a un lado no se narran', () {
     expect(
-      text,
-      'Al frente: persona cerca. A tu izquierda: silla. A tu derecha: perro.',
+      _narrate(SceneNarrator(), [
+        _object('person', _left, trackId: 1),
+        _object('cat', _right, trackId: 2),
+        _object('car', _right.shift(const Offset(0, 0.05)), trackId: 3),
+      ], 0),
+      isNull,
+    );
+    // Al frente pero fuera del corredor (más allá del camino): tampoco.
+    expect(
+      _narrate(SceneNarrator(), [
+        _object('person', _center, trackId: 4, inPath: false),
+      ], 0),
+      isNull,
     );
   });
 
@@ -90,7 +108,7 @@ void main() {
       _object('truck', _center, trackId: 3),
       _object('truck', _center.shift(const Offset(0.02, 0)), trackId: 4),
     ], 0);
-    expect(text, 'Al frente: 2 camiones. A tu izquierda: 2 personas.');
+    expect(text, 'Al frente: 2 camiones.');
   });
 
   test('no cuenta objetos sin confirmar', () {

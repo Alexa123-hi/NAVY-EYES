@@ -118,6 +118,10 @@ class SceneNarrator {
           !(near && (object.corridor.contactInCorridor ?? false))) {
         continue;
       }
+      // Personas, animales y vehículos a un lado: solo si preguntan qué hay.
+      if (onlyWhenInPath(object.object.label) && !inWalkingPath(object)) {
+        continue;
+      }
       final zone = object.object.horizontalPosition;
       final name = spokenObjectName(object.object, snapshot.layout);
       final item = groups.putIfAbsent(
