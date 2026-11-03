@@ -283,10 +283,15 @@ class HazardAlertManager {
     }
   }
 
+  /// Con [trafficLightInView] (un semáforo encendido a la vista) los
+  /// vehículos no se avisan en P1: en un cruce pasan carros todo el tiempo y
+  /// el semáforo, que dice qué hacer, los menciona. El P0 (un vehículo que se
+  /// viene encima en el camino) se avisa siempre.
   HazardAlert? evaluate({
     required MobilitySnapshot snapshot,
     required List<HazardAssessment> assessments,
     required DateTime now,
+    bool trafficLightInView = false,
   }) {
     if (assessments.length != snapshot.objects.length) {
       throw ArgumentError('Evaluaciones no alineadas con el snapshot');
@@ -352,8 +357,13 @@ class HazardAlertManager {
       return null;
     }
     final high =
-        _highObjectAlert(snapshot, assessments, now) ??
-        _newObjectsAlert(snapshot, now) ??
+        _highObjectAlert(
+          snapshot,
+          assessments,
+          now,
+          quietVehicles: trafficLightInView,
+        ) ??
+        _newObjectsAlert(snapshot, now, quietVehicles: trafficLightInView) ??
         _readyEnvironmentAlert(now);
     if (high != null) _lastHighAlert = now;
     return high;
@@ -371,14 +381,19 @@ class HazardAlertManager {
   /// profundidad todavía no diga a qué distancia está (llega cada ~2 s y en
   /// la prueba se perdían avisos por eso). Sin distancia no se dice «cerca»:
   /// solo que está ahí. Si se acerca mucho, avisa el P0 de siempre.
-  HazardAlert? _newObjectsAlert(MobilitySnapshot snapshot, DateTime now) {
+  HazardAlert? _newObjectsAlert(
+    MobilitySnapshot snapshot,
+    DateTime now, {
+    bool quietVehicles = false,
+  }) {
     _objectsSeen.removeWhere(
       (_, seen) => now.difference(seen) > objectsForgetAfter,
     );
     final fresh = <MobilityObject>[];
     for (final object in snapshot.objects) {
       if (!announcesOnAppearance(object.object.label) ||
-          !object.track.confirmed) {
+          !object.track.confirmed ||
+          (quietVehicles && isVehicle(object.object.label))) {
         continue;
       }
       final id = object.track.trackId;
@@ -438,8 +453,9 @@ class HazardAlertManager {
   HazardAlert? _highObjectAlert(
     MobilitySnapshot snapshot,
     List<HazardAssessment> assessments,
-    DateTime now,
-  ) {
+    DateTime now, {
+    bool quietVehicles = false,
+  }) {
     MobilityObject? best;
     HazardAssessment? bestAssessment;
     for (var i = 0; i < assessments.length; i++) {
@@ -447,6 +463,7 @@ class HazardAlertManager {
       final object = snapshot.objects[i];
       final label = object.object.label;
       if (a.status != HazardStatus.evaluated) continue;
+      if (quietVehicles && isVehicle(label)) continue;
       final stopSign = label == 'stop sign';
       if (!stopSign &&
           (a.level != HazardLevel.caution ||
@@ -707,6 +724,33 @@ String objectAlertMessage(
   return approaching
       ? 'Cuidado, $name acercándose $where.'
       : 'Cuidado, $name $where, $distance.';
+}
+
+/// Los avisos de objetos más comunes, tal como los dicen
+/// [objectAlertMessage] y [approachingAlertMessage], para traer su audio
+/// antes de necesitarlo. Personas y animales solo al frente (a un lado no se
+/// avisan); los vehículos también acercándose por un lado.
+List<String> commonAlertPhrases() {
+  const ahead = ['person', 'dog', 'cat'];
+  const vehicles = ['car', 'motorcycle', 'bicycle', 'bus', 'truck'];
+  final front = _whereOf(HorizontalPosition.center);
+  return [
+    for (final label in [...ahead, ...vehicles]) ...[
+      'Cuidado, ${_singular(label)} $front, cerca.',
+      'Cuidado, ${_singular(label)} $front, muy cerca.',
+      'Atención, ${_singular(label)} $front.',
+    ],
+    for (final label in [...ahead, ...vehicles])
+      for (final where
+          in vehicles.contains(label)
+              ? HorizontalPosition.values
+              : const [HorizontalPosition.center]) ...[
+        'Cuidado, ${_singular(label)} acercándose ${_whereOf(where)}.',
+        'Atención, ${_singular(label)} acercándose ${_whereOf(where)}.',
+      ],
+    'Atención, posible escalón o escalera al frente.',
+    'Atención, posible escalón o escalera al frente, muy cerca.',
+  ];
 }
 
 /// Nombre en minúscula de un objeto («persona», «automóvil»).

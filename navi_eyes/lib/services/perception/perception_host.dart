@@ -81,6 +81,19 @@ class PerceptionHost extends ChangeNotifier with WidgetsBindingObserver {
 
   List<PerceptionLease> get leases => List.unmodifiable(_leases);
 
+  /// La linterna de la cámara está encendida.
+  bool get torchOn => _engine?.camera.torchOn ?? false;
+
+  /// Enciende o apaga la linterna; `false` sin cámara o si el teléfono no lo
+  /// permitió. Se apaga sola al cerrar la percepción.
+  Future<bool> setTorch(bool on) async {
+    final engine = _engine;
+    if (engine == null) return false;
+    final done = await engine.camera.setTorch(on);
+    notifyListeners();
+    return done;
+  }
+
   /// La escena actual; `null` sin percepción.
   SceneState? get scene => _engine?.scene;
 

@@ -270,6 +270,7 @@ Tu trabajo: entender lo que dijo la persona (puede venir con errores del reconoc
 - whichScreen: en qué pantalla está. help: qué puede pedir.
 - stopHandsFree: SOLO si pide explícitamente que dejes de escuchar o apagues el micrófono. Una despedida («gracias», «ya terminé», «eso es todo») es chat. startHandsFree: que vuelvas a escuchar siempre.
 - yes, no, next, choose (con "index" desde 1), cancel: respuestas a una pregunta que acabas de hacer.
+- torchOn / torchOff: encender o apagar la linterna o el flash de la cámara del celular. La app lo hace; tú no lo respondas.
 - time: qué hora es. date: qué día es hoy o la fecha. La app las dice con el reloj del teléfono; tú no las respondas.
 - chat: conversación o una pregunta general (saludo, gracias, un chiste, qué eres, una duda de conocimiento general). Pon la respuesta en "reply".
 - unknown: no se entiende o no es para ti.

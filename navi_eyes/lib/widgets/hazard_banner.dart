@@ -133,9 +133,8 @@ class HazardBanner extends StatelessWidget {
             Expanded(
               child: Text(
                 message,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                // Letra pequeña: la voz es lo principal y la cámara debe verse.
+                // Completo, aunque ocupe más: lo que se avisa debe verse
+                // entero. Letra pequeña para que la cámara siga viéndose.
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: onContainer,
                   fontWeight: FontWeight.w700,

@@ -5,6 +5,7 @@ import '../models/location_observation.dart';
 import '../models/navigation_route.dart';
 import '../screens/camera_preview_screen.dart';
 import '../screens/environment_screen.dart';
+import '../services/camera/torch.dart';
 import '../services/location/location_service.dart';
 import '../services/location/location_service_activator.dart';
 import '../services/location/location_settings_service.dart';
@@ -32,7 +33,9 @@ class AppVoiceCommands implements VoiceCommandHandler {
     Future<bool> Function()? locationServiceEnabled,
     LocationSettingsService locationSettings =
         const GeolocatorLocationSettingsService(),
-  }) : _locationActivator = locationActivator,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now,
+       _locationActivator = locationActivator,
        _locationServiceEnabled =
            locationServiceEnabled ?? Geolocator.isLocationServiceEnabled,
        _locationSettings = locationSettings,
@@ -64,6 +67,7 @@ class AppVoiceCommands implements VoiceCommandHandler {
   final NavigatorState? Function() navigator;
   final Future<LocationObservation> Function() _currentLocation;
   final OpenMeteoWeatherService _weather;
+  final DateTime Function() _now;
 
   /// El aviso oficial de Android «¿Activar la ubicación?» (con el permiso).
   final LocationServiceActivator _locationActivator;
@@ -133,6 +137,8 @@ class AppVoiceCommands implements VoiceCommandHandler {
         _open(const EnvironmentScreen(openDestination: true));
       case VoiceIntent.weather:
         await _sayWeather();
+      case VoiceIntent.torchOn || VoiceIntent.torchOff:
+        await voice.say(await _setTorch(command.intent == VoiceIntent.torchOn));
       case VoiceIntent.darkTheme:
         await _setTheme(Brightness.dark);
       case VoiceIntent.lightTheme:
@@ -160,6 +166,19 @@ class AppVoiceCommands implements VoiceCommandHandler {
         return false;
     }
     return true;
+  }
+
+  /// La linterna va con la cámara abierta y solo se enciende de noche;
+  /// apagarla se puede siempre.
+  Future<String> _setTorch(bool on) async {
+    final host = perception;
+    if (host == null || !_perceiving) {
+      return on ? torchNeedsCameraMessage : torchOffMessage;
+    }
+    if (on && !torchAvailableAt(_now())) return torchDaytimeMessage;
+    final done = await host.setTorch(on);
+    if (!on) return torchOffMessage;
+    return done ? torchOnMessage : torchFailedMessage;
   }
 
   Future<bool> _locationOn() async {

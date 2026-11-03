@@ -99,6 +99,7 @@ HazardAlert? _evaluate(
   List<MobilityObject> objects,
   int milliseconds, {
   CorridorSemantics corridor = _noCorridor,
+  bool trafficLightInView = false,
 }) {
   final snapshot = MobilitySnapshot(
     generation: 1,
@@ -110,6 +111,7 @@ HazardAlert? _evaluate(
     snapshot: snapshot,
     assessments: const HazardScorer().assessSnapshot(snapshot),
     now: at(milliseconds),
+    trafficLightInView: trafficLightInView,
   );
 }
 
@@ -120,6 +122,27 @@ void main() {
     expect(alert!.kind, HazardAlertKind.object);
     expect(alert.trackId, 1);
     expect(alert.message, 'Cuidado, persona al frente, muy cerca.');
+  });
+
+  test('las frases precargadas son las mismas que se dicen', () {
+    final phrases = commonAlertPhrases();
+    final car = _object(
+      label: 'car',
+      box: const Rect.fromLTRB(0.05, 0.5, 0.3, 0.95),
+      trend: _approaching,
+    );
+    for (final message in [
+      objectAlertMessage(_object()),
+      objectAlertMessage(_object(proximity: 0.6)),
+      objectAlertMessage(_object(trend: _approaching)),
+      objectAlertMessage(_object(label: 'dog')),
+      objectAlertMessage(car),
+      approachingAlertMessage(car),
+      approachingAlertMessage(_object(label: 'motorcycle')),
+    ]) {
+      expect(phrases, contains(message));
+    }
+    expect(phrases.toSet(), hasLength(phrases.length));
   });
 
   test('la frase dice el lado y la cercanía; sin metros', () {
@@ -273,6 +296,38 @@ void main() {
       expect(alert.kind, HazardAlertKind.approaching);
       expect(alert.level, HazardAlertLevel.high);
       expect(alert.message, 'Atención, motocicleta al frente.');
+    });
+
+    test('con un semáforo a la vista, los vehículos no se avisan en P1; el '
+        'P0 sí, y las personas siguen igual', () {
+      final p = cautionProximity('motorcycle');
+      expect(
+        _evaluate(
+          HazardAlertManager(),
+          [_object(label: 'motorcycle', proximity: p)],
+          0,
+          trafficLightInView: true,
+        ),
+        isNull,
+      );
+      // Un carro que se viene encima en el camino: P0, con o sin semáforo.
+      final danger = _evaluate(
+        HazardAlertManager(),
+        [_object(label: 'car', proximity: 0.95)],
+        0,
+        trafficLightInView: true,
+      )!;
+      expect(danger.kind, HazardAlertKind.object);
+      expect(danger.level, HazardAlertLevel.critical);
+      expect(
+        _evaluate(
+          HazardAlertManager(),
+          [_object(label: 'person', proximity: 0.5)],
+          0,
+          trafficLightInView: true,
+        )?.message,
+        'Atención, persona al frente.',
+      );
     });
 
     test('una persona en el camino: P1 si está a pocos pasos o se acerca; '

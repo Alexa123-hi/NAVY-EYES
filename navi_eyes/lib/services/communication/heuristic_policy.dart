@@ -29,6 +29,7 @@ class HeuristicPolicy implements AnnouncementPolicy {
       assessments: context.scene.assessments,
       enabled: context.alertsEnabled,
       urgentSpeaking: context.communication.urgentSpeaking,
+      trafficLightSpeaking: context.communication.trafficLightSpeaking,
       voiceFree: full && context.communication.voiceFree,
       criticalOnly: !full,
     );

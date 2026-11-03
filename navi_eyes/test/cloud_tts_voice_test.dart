@@ -73,6 +73,33 @@ void main() {
       );
     });
 
+    test(
+      'las frases preparadas quedan listas y no se vuelven a pedir',
+      () async {
+        final transport = _Transport(200);
+        final tts = CloudTtsOutput(apiKey: 'tts', transport: transport);
+        const alert = 'Cuidado, persona al frente, cerca.';
+        expect(tts.isReady(alert), isFalse);
+        await tts.prepare([alert, 'Atención, perro al frente.']);
+        expect(tts.isReady(alert), isTrue);
+        expect(transport.keysUsed, hasLength(2));
+        await tts.prepare([alert]);
+        await tts.synthesize(alert);
+        expect(transport.keysUsed, hasLength(2));
+      },
+    );
+
+    test('sin red, preparar no falla: deja de intentar', () async {
+      final transport = _Transport(503);
+      final tts = CloudTtsOutput(apiKey: 'tts', transport: transport);
+      await tts.prepare([
+        'Atención, perro al frente.',
+        'Atención, gato al frente.',
+      ]);
+      expect(tts.isReady('Atención, perro al frente.'), isFalse);
+      expect(transport.keysUsed, hasLength(1));
+    });
+
     test('una frase ya pedida no se vuelve a pedir', () async {
       final transport = _Transport(200);
       final tts = CloudTtsOutput(apiKey: 'tts', transport: transport);

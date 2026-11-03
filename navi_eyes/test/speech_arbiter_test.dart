@@ -177,34 +177,42 @@ void main() {
       expect(await critical, AnnouncementOutcome.spoken);
     });
 
-    test('navegación por encima de la información', () async {
-      final info = arbiter.submit(
-        announce('Hay una mesa.', AnnouncementPriority.information),
-      );
-      final guidance = arbiter.submit(
-        announce('Gira a la izquierda.', AnnouncementPriority.navigation),
-      );
-      expect(await info, AnnouncementOutcome.interrupted);
-      // Mientras suena la indicación, la narración no espera: se descarta.
-      expect(
-        await arbiter.submit(
-          announce('Hay una puerta.', AnnouncementPriority.information),
-        ),
-        AnnouncementOutcome.dropped,
-      );
-      speaker.finishCurrent();
-      expect(await guidance, AnnouncementOutcome.spoken);
-      expect(speaker.log, ['Hay una mesa.', 'Gira a la izquierda.']);
-    });
+    test(
+      'la indicación de la ruta espera a que termine la narración',
+      () async {
+        final info = arbiter.submit(
+          announce('Hay una mesa.', AnnouncementPriority.information),
+        );
+        final guidance = arbiter.submit(
+          announce('Gira a la izquierda.', AnnouncementPriority.navigation),
+        );
+        expect(arbiter.current?.message, 'Hay una mesa.');
+        speaker.finishCurrent();
+        expect(await info, AnnouncementOutcome.spoken);
+        expect(arbiter.current?.message, 'Gira a la izquierda.');
+        // Mientras suena la indicación, la narración no espera: se descarta.
+        expect(
+          await arbiter.submit(
+            announce('Hay una puerta.', AnnouncementPriority.information),
+          ),
+          AnnouncementOutcome.dropped,
+        );
+        speaker.finishCurrent();
+        expect(await guidance, AnnouncementOutcome.spoken);
+        expect(speaker.log, ['Hay una mesa.', 'Gira a la izquierda.']);
+      },
+    );
 
-    test('lo que pidió la persona por encima de la información', () async {
+    test('una respuesta espera a que termine la narración', () async {
       final info = arbiter.submit(
         announce('Hay una mesa.', AnnouncementPriority.information),
       );
       final response = arbiter.submit(
         announce('Son las diez.', AnnouncementPriority.response),
       );
-      expect(await info, AnnouncementOutcome.interrupted);
+      speaker.finishCurrent();
+      expect(await info, AnnouncementOutcome.spoken);
+      expect(arbiter.current?.message, 'Son las diez.');
       expect(
         await arbiter.submit(
           announce('Hay una puerta.', AnnouncementPriority.information),
@@ -233,16 +241,77 @@ void main() {
       },
     );
 
-    test('misma prioridad: la última manda, como antes', () async {
+    test('Ethan termina de hablar: otra respuesta espera su turno', () async {
       final first = arbiter.submit(
         announce('Primera respuesta.', AnnouncementPriority.response),
       );
       final second = arbiter.submit(
         announce('Segunda respuesta.', AnnouncementPriority.response),
       );
-      expect(await first, AnnouncementOutcome.interrupted);
+      expect(arbiter.current?.message, 'Primera respuesta.');
+      speaker.finishCurrent();
+      expect(await first, AnnouncementOutcome.spoken);
       speaker.finishCurrent();
       expect(await second, AnnouncementOutcome.spoken);
+    });
+
+    test('un aviso P1 no corta el semáforo; un peligro P0 sí', () async {
+      final light = arbiter.submit(
+        announce(
+          'Semáforo peatonal en rojo al frente.',
+          AnnouncementPriority.navigation,
+          kind: AnnouncementKind.trafficLight,
+        ),
+      );
+      final p1 = arbiter.submit(
+        announce(
+          'Atención, poste al frente.',
+          AnnouncementPriority.navigation,
+          kind: AnnouncementKind.hazard,
+        ),
+      );
+      expect(arbiter.current?.message, 'Semáforo peatonal en rojo al frente.');
+      speaker.finishCurrent();
+      expect(await light, AnnouncementOutcome.spoken);
+      speaker.finishCurrent();
+      expect(await p1, AnnouncementOutcome.spoken);
+
+      final again = arbiter.submit(
+        announce(
+          'Semáforo peatonal en verde al frente.',
+          AnnouncementPriority.navigation,
+          kind: AnnouncementKind.trafficLight,
+        ),
+      );
+      arbiter.submit(
+        announce(
+          'Cuidado, automóvil muy cerca.',
+          AnnouncementPriority.critical,
+        ),
+      );
+      expect(await again, AnnouncementOutcome.interrupted);
+    });
+
+    test('las advertencias sí cortan: el semáforo y otro peligro', () async {
+      final answer = arbiter.submit(
+        announce('Te cuento un chiste.', AnnouncementPriority.response),
+      );
+      final light = arbiter.submit(
+        announce(
+          'Semáforo en rojo.',
+          AnnouncementPriority.navigation,
+          kind: AnnouncementKind.trafficLight,
+        ),
+      );
+      expect(await answer, AnnouncementOutcome.interrupted);
+      final hazard = arbiter.submit(
+        announce('Persona muy cerca.', AnnouncementPriority.critical),
+      );
+      expect(await light, AnnouncementOutcome.interrupted);
+      arbiter.submit(
+        announce('Moto muy cerca, de frente.', AnnouncementPriority.critical),
+      );
+      expect(await hazard, AnnouncementOutcome.interrupted);
     });
 
     test('deduplica el mismo aviso y reemplaza el que esperaba', () async {
@@ -354,10 +423,11 @@ void main() {
         await Future<void>.delayed(Duration.zero);
       }
       await Future.wait(futures);
+      // Solo el peligro corta; lo demás espera por prioridad.
       expect(speaker.log, [
         'Hay una mesa.',
-        'Gira a la izquierda.',
         'Persona muy cerca.',
+        'Gira a la izquierda.',
         'Semáforo en rojo.',
         'Son las diez.',
       ]);
@@ -820,6 +890,7 @@ class _Alerts implements HazardAlertManager {
     required MobilitySnapshot snapshot,
     required List<HazardAssessment> assessments,
     required DateTime now,
+    bool trafficLightInView = false,
   }) {
     evaluations++;
     return next;
@@ -859,8 +930,12 @@ class _Lights implements TrafficLightAnnouncer {
   TrafficLightAnnouncement? next;
   int takes = 0;
 
+  /// Sin semáforo a la vista, salvo que la prueba lo ponga.
   @override
-  TrafficLightAnnouncement? take(DateTime now) {
+  DetectedObject? current;
+
+  @override
+  TrafficLightAnnouncement? take(DateTime now, {bool onlyChange = false}) {
     takes++;
     final light = next;
     next = null;

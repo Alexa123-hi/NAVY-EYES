@@ -5,6 +5,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navi_eyes/services/camera/camera_service.dart';
 
 void main() {
+  test('la linterna pedida antes de abrir se enciende con la sesión y se '
+      'apaga al pedirlo', () async {
+    final session = _FakeSession();
+    final service = CameraService(
+      sessionFactory: _FakeFactory(() async => session),
+    );
+    expect(await service.setTorch(true), isTrue);
+    expect(service.torchOn, isTrue);
+    await service.initialize();
+    expect(session.torchCalls, [true]);
+
+    expect(await service.setTorch(false), isTrue);
+    expect(service.torchOn, isFalse);
+    expect(session.torchCalls, [true, false]);
+    await service.close();
+  });
+
   test('initialize concurrente crea e inicia una sola sesión', () async {
     final initializeGate = Completer<void>();
     final session = _FakeSession(initializeGate: initializeGate);
@@ -227,6 +244,11 @@ class _FakeSession implements CameraSession {
     await stopGate?.future;
     _streaming = false;
   }
+
+  final torchCalls = <bool>[];
+
+  @override
+  Future<void> setTorch(bool on) async => torchCalls.add(on);
 
   @override
   Future<void> dispose() async {

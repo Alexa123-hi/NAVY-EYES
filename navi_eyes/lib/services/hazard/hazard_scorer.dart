@@ -149,6 +149,12 @@ bool onlyWhenInPath(String label) => switch (defaultHazardClassGroups[label]) {
   _ => false,
 };
 
+/// Carros, motos, buses, camiones, bicicletas y patinetas.
+bool isVehicle(String label) => switch (defaultHazardClassGroups[label]) {
+  HazardClassGroup.motorVehicle || HazardClassGroup.microMobility => true,
+  _ => false,
+};
+
 /// El objeto toca el corredor de marcha (o, si no se sabe, está al frente).
 bool inWalkingPath(MobilityObject object) =>
     object.corridor.contactInCorridor ??

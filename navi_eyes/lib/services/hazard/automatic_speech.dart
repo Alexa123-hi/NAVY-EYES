@@ -96,6 +96,7 @@ class AutomaticSpeech {
       snapshot: snapshot,
       assessments: assessments,
       now: now,
+      trafficLightInView: trafficLights.current != null,
     );
     if (alert != null) narrator.markSpoken(now);
     return alert;
@@ -119,24 +120,37 @@ class AutomaticSpeech {
     required bool urgentSpeaking,
     required bool voiceFree,
     bool criticalOnly = false,
+    bool trafficLightSpeaking = false,
   }) {
     // Solo peligros (p. ej. buscando el destino, sin cámara a la vista): ni
     // semáforo ni narración.
     if (!enabled || criticalOnly) return null;
     final now = snapshot.timestamp;
     // El semáforo va después de los peligros y antes de la narración: la
-    // interrumpe, pero no corta un aviso que Ethan esté diciendo.
-    if (!urgentSpeaking) {
-      final light = trafficLights.take(now);
+    // interrumpe, pero no corta un aviso que Ethan esté diciendo. Si lo que
+    // suena es el propio semáforo y cambia de color, el color nuevo lo corta
+    // (no se termina de decir un color que ya no es).
+    if (!urgentSpeaking || trafficLightSpeaking) {
+      final light = trafficLights.take(
+        now,
+        onlyChange: urgentSpeaking && trafficLightSpeaking,
+      );
       if (light != null) {
         narrator.markSpoken(now);
+        // Los vehículos que se ven no se avisan uno a uno: van en la frase.
+        final vehicles = snapshot.objects.any(
+          (o) => o.track.confirmed && isVehicle(o.object.label),
+        );
+        final message = vehicles
+            ? trafficLightWithVehicles(light)
+            : light.message;
         final lightAlert = HazardAlert(
           kind: HazardAlertKind.trafficLight,
-          message: light.message,
+          message: message,
         );
         return AutomaticSpeechDecision._(
           AutomaticSpeechKind.trafficLight,
-          light.message,
+          message,
           alert: lightAlert,
           haptic: hapticFor(
             lightAlert,

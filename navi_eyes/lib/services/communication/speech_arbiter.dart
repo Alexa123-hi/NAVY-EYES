@@ -18,9 +18,11 @@ typedef ArbiterHaptics = Future<void> Function(AlertHaptic haptic);
 /// escena para responder después.
 ///
 /// - Una sola locución a la vez ([current]).
-/// - Una de igual o mayor prioridad corta la que suena (la última manda,
-///   como antes); un aviso crítico corta cualquier cosa.
-/// - Una de menor prioridad espera turno (navegación y respuestas, hasta su
+/// - Ethan termina lo que está diciendo: solo lo corta una advertencia
+///   ([Announcement.isWarning]) de igual o mayor prioridad; un aviso crítico
+///   corta cualquier cosa. Un aviso P1 no corta el semáforo. Que la persona lo llame o lo calle lo corta por
+///   fuera ([silence]).
+/// - Lo demás espera turno (navegación y respuestas, hasta su
 ///   [Announcement.ttl]) o se descarta (información: si no puede sonar ya,
 ///   ya no describe lo que pasa).
 /// - Deduplica por [Announcement.dedupKey] y vibra al empezar.
@@ -99,11 +101,16 @@ class SpeechArbiter {
     }
     final entry = _Entry(announcement);
     final current = _current;
+    // Un aviso P1 (no crítico) no corta el semáforo: espera a que termine.
     final waits =
-        announcement.waitsForResponse &&
-        current?.announcement.priority == AnnouncementPriority.response;
+        (announcement.waitsForResponse &&
+            current?.announcement.priority == AnnouncementPriority.response) ||
+        (current?.announcement.kind == AnnouncementKind.trafficLight &&
+            announcement.kind == AnnouncementKind.hazard &&
+            announcement.priority != AnnouncementPriority.critical);
     if (current == null ||
         (!waits &&
+            announcement.isWarning &&
             announcement.priority.canInterrupt(
               current.announcement.priority,
             ))) {

@@ -13,6 +13,7 @@ import '../models/traffic_light_observation.dart';
 import '../config/detection_config.dart';
 import '../localization/detection_labels_es.dart';
 import '../services/camera/camera_service.dart';
+import '../services/camera/torch.dart';
 import '../services/detection/overlay_transform.dart';
 import '../services/communication/automatic_announcements.dart';
 import '../services/communication/speech_arbiter.dart';
@@ -213,6 +214,21 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
     );
   }
 
+  Future<void> _toggleTorch() async {
+    final on = !_host!.torchOn;
+    final done = await _host!.setTorch(on);
+    if (!mounted) return;
+    unawaited(
+      _speak(
+        !on
+            ? torchOffMessage
+            : done
+            ? torchOnMessage
+            : torchFailedMessage,
+      ),
+    );
+  }
+
   /// Habla por Ethan; sin asistente, por el lector de pantalla. Termina
   /// cuando acaba de decirlo.
   Future<void> _speak(String text) {
@@ -332,6 +348,9 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
           ..onScene = _onScene
           ..onAlert = _onAlert;
     host.addListener(_onPerceptionChanged);
+    // Los avisos más comunes se traen ya con la voz de Ethan: al llegar el
+    // peligro suenan sin esperar a la red.
+    voiceAssistant?.prepareSpeech(commonAlertPhrases());
     // Si otra pantalla ya la usaba, se dibuja su última escena mientras llega
     // la siguiente (solo si es reciente).
     final scene = _lease.engine.scene;
@@ -525,6 +544,17 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
                         : const SizedBox.expand(),
                   ),
                   const Positioned(left: 16, bottom: 16, child: _CameraBadge()),
+                  // La linterna es opcional y solo se ofrece de noche (o si
+                  // quedó encendida, para poder apagarla).
+                  if (_host!.torchOn || torchAvailableAt(DateTime.now()))
+                    Positioned(
+                      right: 16,
+                      top: 16,
+                      child: _TorchButton(
+                        on: _host!.torchOn,
+                        onPressed: _toggleTorch,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -920,6 +950,32 @@ class _WithoutCamera extends StatelessWidget {
   );
 }
 
+/// Encender o apagar la linterna de la cámara.
+class _TorchButton extends StatelessWidget {
+  const _TorchButton({required this.on, required this.onPressed});
+
+  final bool on;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final navi = NaviColors.of(context);
+    return Material(
+      color: navi.cameraScrim,
+      shape: const CircleBorder(),
+      child: IconButton(
+        iconSize: 28,
+        tooltip: on ? 'Apagar linterna' : 'Encender linterna',
+        onPressed: onPressed,
+        icon: Icon(
+          on ? Icons.flashlight_on_rounded : Icons.flashlight_off_rounded,
+          color: on ? navi.detectionBox : navi.onCameraScrim,
+        ),
+      ),
+    );
+  }
+}
+
 class _CameraBadge extends StatelessWidget {
   const _CameraBadge();
 
@@ -984,8 +1040,6 @@ class _CompactAlertPanel extends StatelessWidget {
                     : alertsEnabled
                     ? 'Avisos de obstáculos activos.'
                     : 'Avisos de obstáculos silenciados.',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: textTheme.bodyMedium,
               ),
             ),

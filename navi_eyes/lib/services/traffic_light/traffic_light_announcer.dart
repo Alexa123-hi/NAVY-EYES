@@ -171,8 +171,10 @@ class TrafficLightAnnouncer {
   void observe(List<DetectedObject> objects, DateTime now) =>
       tracker.observe(objects, now);
 
-  /// El anuncio pendiente, si toca; al devolverlo se da por dicho.
-  TrafficLightAnnouncement? take(DateTime now) {
+  /// El anuncio pendiente, si toca; al devolverlo se da por dicho. Con
+  /// [onlyChange] (mientras suena el anuncio anterior), solo si el semáforo
+  /// es otro: otro color, otro tipo o un conflicto (no el recordatorio).
+  TrafficLightAnnouncement? take(DateTime now, {bool onlyChange = false}) {
     if (_forgottenSeen != tracker._forgotten) _forget();
     final key = tracker._candidate;
     if (key == null || tracker._streak < config.stableObservations) {
@@ -187,6 +189,7 @@ class TrafficLightAnnouncer {
         !previous.conflict &&
         previous.pedestrian == key.pedestrian &&
         previous.state != key.state;
+    if (onlyChange && previous == key) return null;
     final due =
         previous != key ||
         announcedAt == null ||
@@ -332,6 +335,13 @@ String trafficLightMessage(
     _ => opening,
   };
 }
+
+/// La frase del semáforo cuando también se ven vehículos: con verde se
+/// recuerda que siguen ahí (nunca se da a entender que la vía está libre).
+String trafficLightWithVehicles(TrafficLightAnnouncement light) =>
+    light.state == TrafficLightState.green && !light.conflict
+    ? '${light.message} Ojo: aún veo vehículos cerca.'
+    : '${light.message} Veo vehículos en la vía.';
 
 /// Hay un semáforo a la vista pero sin luz (apagado, de lado o de espaldas).
 const unlitTrafficLightMessage =

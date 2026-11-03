@@ -618,7 +618,7 @@ class _VoicePanelContent extends StatelessWidget {
               ),
       VoiceActivity.speaking => (
         'Ethan',
-        voice.lastSpoken ?? '',
+        voice.lastShown ?? '',
         'Ethan está hablando',
         'Toca dos veces para interrumpir y hablar',
       ),
@@ -681,11 +681,15 @@ class _VoicePanelContent extends StatelessWidget {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+                    // Lo que Ethan dice se ve completo (también sirve de
+                    // evidencia); lo demás, en tres líneas.
                     if (detail.isNotEmpty)
                       Text(
                         detail,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: activity == VoiceActivity.speaking ? null : 3,
+                        overflow: activity == VoiceActivity.speaking
+                            ? null
+                            : TextOverflow.ellipsis,
                         style: textTheme.bodyMedium?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),

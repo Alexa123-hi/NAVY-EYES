@@ -340,6 +340,7 @@ class _Alerts implements HazardAlertManager {
     required MobilitySnapshot snapshot,
     required List<HazardAssessment> assessments,
     required DateTime now,
+    bool trafficLightInView = false,
   }) {
     evaluations++;
     return next;
@@ -381,10 +382,14 @@ class _Narrator implements SceneNarrator {
 class _Lights implements TrafficLightAnnouncer {
   TrafficLightAnnouncement? next;
   int takes = 0;
+
+  /// Sin semáforo a la vista, salvo que la prueba lo ponga.
+  @override
+  DetectedObject? current;
   int resets = 0;
 
   @override
-  TrafficLightAnnouncement? take(DateTime now) {
+  TrafficLightAnnouncement? take(DateTime now, {bool onlyChange = false}) {
     takes++;
     return next;
   }

@@ -24,6 +24,16 @@ abstract interface class VoiceOutput {
   Future<void> dispose();
 }
 
+/// Una voz que puede preparar frases antes de decirlas (la de la nube tarda
+/// en traer el audio la primera vez).
+abstract interface class PreparedSpeech {
+  /// [text] ya puede sonar sin esperar a la red.
+  bool isReady(String text);
+
+  /// Trae el audio de [texts] para que luego suenen al instante.
+  Future<void> prepare(Iterable<String> texts);
+}
+
 /// Duración aproximada de una frase dicha a ritmo normal.
 Duration estimatedSpeech(String text) =>
     Duration(milliseconds: 500 + text.length * 62);
@@ -59,7 +69,7 @@ Timer _syntheticLevels(VoiceLevelListener onLevel) {
 ///
 /// Usa solo `GOOGLE_TTS_API_KEY`: la clave del mapa no tiene permitida la
 /// API de Text-to-Speech. Si falla, la app habla con la voz del teléfono.
-class CloudTtsOutput implements VoiceOutput {
+class CloudTtsOutput implements VoiceOutput, PreparedSpeech {
   CloudTtsOutput({
     String? apiKey,
     RoutingTransport? transport,
@@ -71,7 +81,8 @@ class CloudTtsOutput implements VoiceOutput {
   static final _endpoint = Uri.parse(
     'https://texttospeech.googleapis.com/v1/text:synthesize',
   );
-  static const _cacheSize = 60;
+  // Caben las frases de aviso precargadas y las indicaciones de la ruta.
+  static const _cacheSize = 160;
   static const _requestTimeout = Duration(seconds: 12);
 
   final String _apiKey;
@@ -83,6 +94,25 @@ class CloudTtsOutput implements VoiceOutput {
   int _generation = 0;
 
   bool get configured => _apiKey.isNotEmpty;
+
+  /// Basta con la primera oración: las siguientes se traen mientras suena.
+  @override
+  bool isReady(String text) => _cache.containsKey(splitSentences(text).first);
+
+  /// Una a una, para no saturar la red; sin red se deja de intentar.
+  @override
+  Future<void> prepare(Iterable<String> texts) async {
+    for (final text in texts) {
+      for (final part in splitSentences(text)) {
+        if (_cache.containsKey(part)) continue;
+        try {
+          await synthesize(part);
+        } on Object {
+          return;
+        }
+      }
+    }
+  }
 
   @override
   Future<void> say(String text, {required VoiceLevelListener onLevel}) async {

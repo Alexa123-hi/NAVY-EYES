@@ -37,10 +37,14 @@ class CommunicationState {
     required this.voiceFree,
     this.currentPriority,
     this.pendingCount = 0,
+    this.trafficLightSpeaking = false,
   });
 
   /// Suena un aviso (peligro o semáforo).
   final bool urgentSpeaking;
+
+  /// Lo que suena es el semáforo: si cambia de color, el nuevo lo corta.
+  final bool trafficLightSpeaking;
 
   /// Ethan no habla, no escucha una orden ni conversa
   /// ([voiceFreeForNarration]).

@@ -128,6 +128,48 @@ void main() {
       expect(announcement.message, contains('precaución'));
     });
 
+    test('mientras suena el rojo, solo un cambio de color se anuncia', () {
+      TrafficLightAnnouncer seen(
+        TrafficLightAnnouncer a,
+        TrafficLightState s,
+        int ms,
+      ) => a..observe([_light(s, pedestrian: true)], at(ms));
+      final a = TrafficLightAnnouncer();
+      seen(seen(a, TrafficLightState.red, 0), TrafficLightState.red, 450);
+      expect(a.take(at(450))!.state, TrafficLightState.red);
+      // Sigue en rojo: el recordatorio no corta lo que suena.
+      seen(a, TrafficLightState.red, 30000);
+      expect(a.take(at(30000), onlyChange: true), isNull);
+      // Cambia a verde: se dice ya, como cambio.
+      seen(
+        seen(a, TrafficLightState.green, 30450),
+        TrafficLightState.green,
+        30900,
+      );
+      final green = a.take(at(30900), onlyChange: true)!;
+      expect(green.state, TrafficLightState.green);
+      expect(green.changed, isTrue);
+      expect(green.message, contains('cambió a verde'));
+    });
+
+    test('con vehículos a la vista, la frase los menciona', () {
+      TrafficLightAnnouncement light(TrafficLightState state) =>
+          TrafficLightAnnouncement(
+            state: state,
+            pedestrian: true,
+            message: 'Semáforo peatonal en ${state.spanishLabel} al frente.',
+            changed: false,
+          );
+      expect(
+        trafficLightWithVehicles(light(TrafficLightState.red)),
+        'Semáforo peatonal en rojo al frente. Veo vehículos en la vía.',
+      );
+      expect(
+        trafficLightWithVehicles(light(TrafficLightState.green)),
+        'Semáforo peatonal en verde al frente. Ojo: aún veo vehículos cerca.',
+      );
+    });
+
     test('peatonal en rojo: esperar', () {
       expect(
         trafficLightMessage(

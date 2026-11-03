@@ -30,6 +30,11 @@ enum VoiceIntent {
   /// «¿Qué día es hoy?», «¿qué fecha es?»: también con el reloj del teléfono.
   date,
 
+  /// «Enciende la linterna», «apaga el flash»: la luz de la cámara (solo de
+  /// noche se enciende).
+  torchOn,
+  torchOff,
+
   /// Escucha continua: «deja de escuchar» / «escucha siempre».
   stopHandsFree,
   startHandsFree,
@@ -154,6 +159,25 @@ VoiceCommand parseVoiceCommand(String heard) {
     r'a que fecha estamos|en que fecha estamos|dime la fecha)\b',
   )) {
     return of(VoiceIntent.date);
+  }
+
+  // La linterna, antes de los avisos: «apaga la luz de la cámara» no es
+  // silenciar los avisos.
+  const torch =
+      r'\b(linterna|flash|flas|luz de la camara|luz del celular|'
+      r'luz del telefono)\b';
+  if (has(
+    r'\b(apaga|apagar|apagame|desactiva|desactivar|quita|quitar)\b.*'
+    '$torch',
+  )) {
+    return of(VoiceIntent.torchOff);
+  }
+  if (has(
+    r'\b(enciende|encender|enciendeme|prende|prender|prendeme|activa|'
+    r'activar|pon|usa)\b.*'
+    '$torch',
+  )) {
+    return of(VoiceIntent.torchOn);
   }
 
   // «Activa la ubicación», «enciende el GPS»: antes que «¿dónde estoy?»

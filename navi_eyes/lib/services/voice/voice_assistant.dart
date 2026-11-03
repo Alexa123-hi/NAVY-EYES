@@ -140,6 +140,11 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   String? get lastSpoken => _lastSpoken;
   String? _lastSpoken;
 
+  /// Lo último que dijo, escrito como se lee («Ethan», no «Itan»): el
+  /// subtítulo de la pantalla.
+  String? get lastShown => _lastShown ?? _lastSpoken;
+  String? _lastShown;
+
   /// El indicador se muestra cuando ya hay una pantalla con voz (no en la
   /// bienvenida animada).
   bool get dockVisible => _handlers.isNotEmpty;
@@ -387,6 +392,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     // cerrarlo y abrirlo en cada frase hacía fallar al reconocedor de Android
     // y cortaba lo que la persona estaba diciendo («cállate»).
     if (id != _speech || _disposed) return;
+    _lastShown = text;
     text = speakable(text);
     _lastSpoken = text;
     final spokeUntil = _spokeUntil;
@@ -395,7 +401,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         _now().difference(spokeUntil) < const Duration(seconds: 2);
     _bargeSpoken = _bargeIn || recentlySpoke ? '$_bargeSpoken $text' : text;
     _setActivity(VoiceActivity.speaking);
-    final output = _output();
+    final output = _output(text);
     _speaking = output;
     void onLevel(double value) {
       if (id == _speech && !_disposed && !_interrupted) level.value = value;
@@ -516,15 +522,31 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         : 'Voz del teléfono (sin clave de Google Cloud)';
   }
 
-  VoiceOutput _output() {
+  VoiceOutput _output(String text) {
     if (_screenReaderActive()) return _screenReader;
     final cloud = _cloud;
     final failed = _cloudFailedAt;
     if (cloud != null &&
         (failed == null || _now().difference(failed) > cloudRetryAfter)) {
+      // Un aviso de peligro no espera a la red: si su audio no está listo,
+      // suena con la voz del teléfono y se prepara para la próxima vez.
+      if (cloud is PreparedSpeech &&
+          speech.speakingUrgent &&
+          !(cloud as PreparedSpeech).isReady(text)) {
+        unawaited((cloud as PreparedSpeech).prepare([text]));
+        return _system;
+      }
       return cloud;
     }
     return _system;
+  }
+
+  /// Trae de antemano el audio de [texts] con la voz de Ethan (los avisos de
+  /// peligro más comunes), para que suenen al instante.
+  void prepareSpeech(Iterable<String> texts) {
+    final cloud = _cloud;
+    if (cloud is! PreparedSpeech) return;
+    unawaited((cloud as PreparedSpeech).prepare(texts.map(speakable).toList()));
   }
 
   /// Voz para las indicaciones de [VoiceGuidance]: pasa por el asistente para
@@ -1333,7 +1355,9 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     VoiceIntent.hush ||
     VoiceIntent.findObject ||
     VoiceIntent.time ||
-    VoiceIntent.date => true,
+    VoiceIntent.date ||
+    VoiceIntent.torchOn ||
+    VoiceIntent.torchOff => true,
     VoiceIntent.describe ||
     VoiceIntent.stopNavigation => _wordCount(command) <= 6,
     _ => false,

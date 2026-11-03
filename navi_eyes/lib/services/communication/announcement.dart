@@ -17,8 +17,9 @@ enum AnnouncementPriority {
   /// sonar ahora, se descarta.
   information;
 
-  /// Puede cortar una locución de [other] (misma prioridad: la última manda,
-  /// como siempre).
+  /// Tiene prioridad para cortar una locución de [other] (misma prioridad:
+  /// la última manda). Solo las advertencias cortan
+  /// ([Announcement.isWarning]).
   bool canInterrupt(AnnouncementPriority other) => index <= other.index;
 }
 
@@ -50,6 +51,13 @@ class Announcement {
   final String message;
   final AnnouncementPriority priority;
   final AnnouncementKind kind;
+
+  /// Un peligro o el semáforo: lo único que corta a Ethan mientras habla.
+  /// Lo demás (la ruta, una respuesta, la narración) espera a que termine.
+  bool get isWarning =>
+      priority == AnnouncementPriority.critical ||
+      kind == AnnouncementKind.hazard ||
+      kind == AnnouncementKind.trafficLight;
 
   /// Dos con la misma clave y el mismo texto son el mismo aviso: el segundo
   /// no se repite. Con la misma clave y otro texto, el nuevo reemplaza al que

@@ -31,6 +31,9 @@ abstract interface class CameraSession {
   Future<void> initialize();
   Future<void> startImageStream(void Function(CameraImage image) onFrame);
   Future<void> stopImageStream();
+
+  /// Enciende o apaga la linterna (el flash fijo) de la cámara.
+  Future<void> setTorch(bool on);
   Future<void> dispose();
 }
 
@@ -83,6 +86,9 @@ class _PluginCameraSession implements CameraSession {
   @override
   Future<void> stopImageStream() => controller.stopImageStream();
   @override
+  Future<void> setTorch(bool on) =>
+      controller.setFlashMode(on ? FlashMode.torch : FlashMode.off);
+  @override
   Future<void> dispose() => controller.dispose();
 }
 
@@ -103,6 +109,7 @@ class CameraService extends ChangeNotifier {
   int _generation = 0;
   Future<void> _lifecycleTask = Future<void>.value();
   Future<void>? _activeFrame;
+  bool _torch = false;
 
   CameraController? get controller => _session?.previewController;
   CameraServiceStatus get status => _status;
@@ -112,6 +119,30 @@ class CameraService extends ChangeNotifier {
   bool get isReady =>
       _status == CameraServiceStatus.ready &&
       (_session?.isInitialized ?? false);
+
+  /// La persona pidió la linterna. Sigue pedida al volver a la app (se
+  /// enciende con la nueva sesión) y se apaga al cerrar la cámara.
+  bool get torchOn => _torch;
+
+  /// Enciende o apaga la linterna; `false` si el teléfono no lo permitió.
+  Future<bool> setTorch(bool on) async {
+    if (_closed) return false;
+    final session = _session;
+    if (session == null || !isReady) {
+      _torch = on;
+      notifyListeners();
+      return true;
+    }
+    try {
+      await session.setTorch(on);
+    } on Object catch (error) {
+      _log('torch error: $error');
+      return false;
+    }
+    _torch = on;
+    notifyListeners();
+    return true;
+  }
 
   Future<void> initialize({CameraFrameHandler? onFrame}) {
     if (onFrame != null) _frameHandler = onFrame;
@@ -222,6 +253,13 @@ class CameraService extends ChangeNotifier {
       if (_isStale(sessionGeneration)) return;
       _setState(CameraServiceStatus.ready);
       _log('state=running');
+      if (_torch) {
+        try {
+          await newSession.setTorch(true);
+        } on Object catch (error) {
+          _log('torch error: $error');
+        }
+      }
     } on CameraException catch (error) {
       if (newSession != null && !identical(_session, newSession)) {
         await _safeDispose(newSession);

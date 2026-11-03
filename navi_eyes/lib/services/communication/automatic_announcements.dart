@@ -8,6 +8,7 @@ import '../perception/perception_engine.dart';
 import '../perception/perception_host.dart';
 import '../perception/scene_state.dart';
 import '../traffic_light/traffic_light_announcer.dart';
+import 'announcement.dart';
 import 'announcement_policy.dart';
 import 'decision_log.dart';
 import 'heuristic_policy.dart';
@@ -122,6 +123,8 @@ class AutomaticAnnouncements with WidgetsBindingObserver {
         voiceFree: voiceFree(),
         currentPriority: arbiter.current?.priority,
         pendingCount: arbiter.pending.length,
+        trafficLightSpeaking:
+            arbiter.current?.kind == AnnouncementKind.trafficLight,
       ),
       navigation: _navigation.isEmpty
           ? null
