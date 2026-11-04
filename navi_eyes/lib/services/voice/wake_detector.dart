@@ -4,8 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Una palabra oída por el detector y cuándo (segundos desde que empezó a
-/// escuchar; los dos reconocedores comparten el reloj).
-typedef WakeWordTiming = ({String word, double start, double end});
+/// escuchar; los dos reconocedores comparten el reloj). [conf] es qué tan
+/// seguro está Vosk de ella (0–1).
+typedef WakeWordTiming = ({String word, double start, double end, double conf});
 
 /// Lo que oyó el detector.
 ///
@@ -67,9 +68,13 @@ class PlatformWakeDetector implements WakeDetector {
       final hearing = _parse(event);
       if (hearing == null) return;
       if (kDebugMode) {
+        final confs = [
+          for (final w in hearing.words)
+            '${w.word}=${w.conf.toStringAsFixed(2)}',
+        ].join(' ');
         debugPrint(
           'NAVI-EYES.WakeDetector: ${hearing.free ? 'libre' : 'nombre'} '
-          '${hearing.isFinal ? 'final' : 'parcial'} "${hearing.text}"',
+          '${hearing.isFinal ? 'final' : 'parcial'} "${hearing.text}" $confs',
         );
       }
       _onHearing?.call(hearing);
@@ -95,6 +100,7 @@ class PlatformWakeDetector implements WakeDetector {
             word: word['word'] as String,
             start: (word['start'] as num).toDouble(),
             end: (word['end'] as num).toDouble(),
+            conf: word['conf'] is num ? (word['conf'] as num).toDouble() : 1.0,
           ),
     ];
     return (

@@ -726,30 +726,67 @@ String objectAlertMessage(
       : 'Cuidado, $name $where, $distance.';
 }
 
-/// Los avisos de objetos más comunes, tal como los dicen
-/// [objectAlertMessage] y [approachingAlertMessage], para traer su audio
-/// antes de necesitarlo. Personas y animales solo al frente (a un lado no se
-/// avisan); los vehículos también acercándose por un lado.
+/// Los avisos que se pueden saber de antemano, tal como los dicen
+/// [objectAlertMessage], [approachingAlertMessage] y los avisos del entorno,
+/// para traer su audio con la voz de Ethan antes de necesitarlo (si no, la
+/// primera vez sonarían con la voz del teléfono). Van primero los más
+/// comunes: al llegar a la pantalla se traen en este orden.
 List<String> commonAlertPhrases() {
   const ahead = ['person', 'dog', 'cat'];
   const vehicles = ['car', 'motorcycle', 'bicycle', 'bus', 'truck'];
-  final front = _whereOf(HorizontalPosition.center);
+  const obstacles = [
+    'bench',
+    'chair',
+    'potted plant',
+    'fire hydrant',
+    'suitcase',
+    'couch',
+    'dining table',
+  ];
+  const center = HorizontalPosition.center;
+  const sides = [HorizontalPosition.left, HorizontalPosition.right];
+  List<String> objectPhrases(String label, HorizontalPosition position) {
+    final name = _singular(label);
+    final where = _whereOf(position);
+    return [
+      'Cuidado, $name $where, cerca.',
+      'Cuidado, $name $where, muy cerca.',
+      'Cuidado, $name acercándose $where.',
+      'Atención, $name $where.',
+      'Atención, $name acercándose $where.',
+    ];
+  }
+
   return [
-    for (final label in [...ahead, ...vehicles]) ...[
-      'Cuidado, ${_singular(label)} $front, cerca.',
-      'Cuidado, ${_singular(label)} $front, muy cerca.',
-      'Atención, ${_singular(label)} $front.',
-    ],
-    for (final label in [...ahead, ...vehicles])
-      for (final where
-          in vehicles.contains(label)
-              ? HorizontalPosition.values
-              : const [HorizontalPosition.center]) ...[
-        'Cuidado, ${_singular(label)} acercándose ${_whereOf(where)}.',
-        'Atención, ${_singular(label)} acercándose ${_whereOf(where)}.',
-      ],
+    // Lo que se dice sin red ni objeto (cámara tapada, escalones, calzada).
+    'Cuidado, la cámara no ve nada. Puede estar tapada o tienes algo '
+        'pegado al frente. Detente y retrocede un paso.',
     'Atención, posible escalón o escalera al frente.',
     'Atención, posible escalón o escalera al frente, muy cerca.',
+    'Cuidado, el piso parece hundirse o bajar justo al frente: '
+        'posible bache o borde de andén. Tantea con el bastón.',
+    'Atención, más adelante posible bache, hueco o borde de andén. '
+        'Tantea con el bastón.',
+    'Cuidado, calzada justo al frente: puede haber un borde de '
+        'andén. Detente y tantea con el bastón.',
+    'Atención, más adelante se acaba el andén y empieza la calzada.',
+    for (final label in [...ahead, ...vehicles]) ...objectPhrases(label, center),
+    for (final position in HorizontalPosition.values)
+      'Señal de pare ${_whereOf(position)}.',
+    for (final label in obstacleClasses) ...[
+      'Cuidado, ${spanishSegmentationLabel(label)} al frente.',
+      'Cuidado, ${spanishSegmentationLabel(label)} al frente, muy cerca.',
+    ],
+    for (final label in closeSurfaceClasses)
+      'Cuidado, ${spanishSegmentationLabel(label)} muy cerca al frente. '
+          'Detente.',
+    for (final label in wallAheadClasses)
+      'Atención, ${spanishSegmentationLabel(label)} al frente, a pocos pasos.',
+    for (final position in sides)
+      for (final label in [...vehicles, ...ahead])
+        ...objectPhrases(label, position),
+    for (final position in [center, ...sides])
+      for (final label in obstacles) ...objectPhrases(label, position),
   ];
 }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
@@ -36,10 +37,33 @@ class TtsSpeaker implements Speaker {
           break;
         }
       }
-      // Solo el idioma: el motor usa su voz instalada para ese idioma. Forzar
-      // una voz concreta de la lista podía elegir una no descargada o de otro
-      // país, que en algunos teléfonos lee raro (incluso letra por letra).
       await _tts.setLanguage(chosen);
+      // La voz de Ethan es de hombre: si la del teléfono suena (sin red o
+      // mientras llega el audio de un aviso) también debe serlo. Solo se
+      // elige una voz masculina conocida que ya esté instalada (una no
+      // descargada o de otro motor podía leer raro, incluso letra por
+      // letra); si no hay, se queda la del idioma.
+      try {
+        final voices = await _tts.getVoices;
+        final male = pickMalePhoneVoice([
+          if (voices is List)
+            for (final v in voices)
+              if (v is Map)
+                {for (final e in v.entries) '${e.key}': '${e.value}'},
+        ]);
+        if (male != null) {
+          await _tts.setVoice({
+            'name': male['name']!,
+            'locale': male['locale']!,
+          });
+        }
+        debugPrint(
+          'NAVI-EYES.Voice: voz del teléfono='
+          '${male?['name'] ?? 'la del idioma $chosen'}',
+        );
+      } on Object {
+        /* Sin lista de voces: se queda la del idioma. */
+      }
       await _tts.setSpeechRate(0.5);
       await _tts.setPitch(1.0);
       await _tts.setVolume(1.0);
@@ -71,6 +95,48 @@ class TtsSpeaker implements Speaker {
 
   @override
   Future<void> dispose() => stop();
+}
+
+/// Voz del teléfono pedida en `secrets.json` (`PHONE_TTS_VOICE`), p. ej.
+/// `es-us-x-esd-local`, por si el teléfono tiene otra voz de hombre.
+const _phoneVoiceOverride = String.fromEnvironment('PHONE_TTS_VOICE');
+
+/// Voces masculinas en español del motor de Google, de la preferida a la
+/// menos: latinoamericanas primero (como Ethan) y luego de España.
+const malePhoneVoices = [
+  'es-us-x-esd',
+  'es-us-x-esc',
+  'es-es-x-eed',
+  'es-es-x-eef',
+];
+
+/// La voz masculina a usar entre [voices] (como las da `getVoices`), o
+/// `null` si no hay ninguna. Prefiere las que funcionan sin Internet y
+/// descarta las que no están descargadas.
+Map<String, String>? pickMalePhoneVoice(List<Map<String, String>> voices) {
+  bool installed(Map<String, String> v) =>
+      !(v['features'] ?? '').contains('notInstalled');
+  bool offline(Map<String, String> v) =>
+      v['network_required'] != '1' && !(v['name'] ?? '').endsWith('-network');
+  final usable = voices.where(installed).toList();
+  if (_phoneVoiceOverride.isNotEmpty) {
+    for (final v in usable) {
+      if (v['name'] == _phoneVoiceOverride) return v;
+    }
+  }
+  for (final wantOffline in const [true, false]) {
+    for (final prefix in malePhoneVoices) {
+      for (final v in usable) {
+        final name = (v['name'] ?? '').toLowerCase();
+        if (name.startsWith(prefix) &&
+            v['locale'] != null &&
+            offline(v) == wantOffline) {
+          return v;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 /// Envía las indicaciones a TalkBack como anuncio de accesibilidad: se leen

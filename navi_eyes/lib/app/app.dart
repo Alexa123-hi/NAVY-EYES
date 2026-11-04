@@ -79,6 +79,10 @@ class _NaviEyesAppState extends State<NaviEyesApp> {
       arbiter: _voice.speech,
       voiceFree: () => voiceFreeForNarration(_voice),
     );
+    // El audio del semáforo y de los avisos se trae desde el arranque (y queda
+    // guardado en el teléfono): así suenan con la voz de Ethan desde el
+    // primer momento, no con la del teléfono.
+    _voice.prepareSpeech(announcementPhrases());
     _navigation = NavigationSession(speaker: _voice.guidanceSpeaker);
     _detachNavigation = _announcements.attachNavigation(_navigation.recovery);
   }

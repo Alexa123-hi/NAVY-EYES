@@ -5,8 +5,10 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../config/google_maps_config.dart';
 import '../../config/voice_config.dart';
@@ -70,13 +72,20 @@ Timer _syntheticLevels(VoiceLevelListener onLevel) {
 /// Usa solo `GOOGLE_TTS_API_KEY`: la clave del mapa no tiene permitida la
 /// API de Text-to-Speech. Si falla, la app habla con la voz del teléfono.
 class CloudTtsOutput implements VoiceOutput, PreparedSpeech {
+  /// Con [store] el audio también se guarda en el teléfono: las frases de
+  /// aviso y del semáforo suenan con la voz de Ethan desde el primer momento,
+  /// aunque no haya red, sin descargarlas en cada arranque.
   CloudTtsOutput({
     String? apiKey,
     RoutingTransport? transport,
     AudioPlayer Function()? playerFactory,
+    SpeechAudioStore? store,
   }) : _apiKey = apiKey ?? VoiceConfig.apiKey,
        _transport = transport ?? const HttpRoutingTransport(),
-       _playerFactory = playerFactory ?? AudioPlayer.new;
+       _playerFactory = playerFactory ?? AudioPlayer.new,
+       _store = store {
+    _diskReady = _loadStored();
+  }
 
   static final _endpoint = Uri.parse(
     'https://texttospeech.googleapis.com/v1/text:synthesize',
@@ -88,23 +97,51 @@ class CloudTtsOutput implements VoiceOutput, PreparedSpeech {
   final String _apiKey;
   final RoutingTransport _transport;
   final AudioPlayer Function() _playerFactory;
+  final SpeechAudioStore? _store;
   final _cache = <String, Uint8List>{};
+
+  /// Frases cuyo audio ya está guardado en el teléfono (por su clave).
+  final _stored = <String>{};
+  late final Future<void> _diskReady;
   AudioPlayer? _player;
   Completer<void>? _playing;
   int _generation = 0;
 
   bool get configured => _apiKey.isNotEmpty;
 
+  Future<void> _loadStored() async {
+    final store = _store;
+    if (store == null) return;
+    try {
+      _stored.addAll(await store.keys());
+    } on Object {
+      /* Sin almacenamiento: solo la memoria. */
+    }
+  }
+
+  /// La clave cambia con la voz o la velocidad: otra voz no reusa el audio.
+  static String _keyOf(String text) => sha1
+      .convert(
+        utf8.encode(
+          '${VoiceConfig.voiceName}|${VoiceConfig.speakingRate}|$text',
+        ),
+      )
+      .toString();
+
+  bool _hasAudio(String part) =>
+      _cache.containsKey(part) || _stored.contains(_keyOf(part));
+
   /// Basta con la primera oración: las siguientes se traen mientras suena.
   @override
-  bool isReady(String text) => _cache.containsKey(splitSentences(text).first);
+  bool isReady(String text) => _hasAudio(splitSentences(text).first);
 
   /// Una a una, para no saturar la red; sin red se deja de intentar.
   @override
   Future<void> prepare(Iterable<String> texts) async {
+    await _diskReady;
     for (final text in texts) {
       for (final part in splitSentences(text)) {
-        if (_cache.containsKey(part)) continue;
+        if (_hasAudio(part)) continue;
         try {
           await synthesize(part);
         } on Object {
@@ -122,14 +159,22 @@ class CloudTtsOutput implements VoiceOutput, PreparedSpeech {
     // teléfono); si falla una posterior, se termina ahí.
     var next = synthesize(parts.first);
     for (var i = 0; i < parts.length; i++) {
-      final audio = await next;
+      final Uint8List audio;
+      try {
+        audio = await next;
+      } on Object {
+        // Otra frase la interrumpió (un aviso, el semáforo): su error ya no
+        // importa y no debe hacer creer que Google Cloud está caído.
+        if (generation != _generation) return;
+        rethrow;
+      }
       if (generation != _generation) return;
       if (i + 1 < parts.length) {
         next = synthesize(parts[i + 1]);
         // Evita un error sin capturar si se detiene antes de usarlo.
         unawaited(next.then((_) {}, onError: (Object _) {}));
       }
-      await _play(audio, parts[i], onLevel);
+      await _play(audio, parts[i], onLevel, generation);
       if (generation != _generation) return;
     }
   }
@@ -138,6 +183,7 @@ class CloudTtsOutput implements VoiceOutput, PreparedSpeech {
     Uint8List audio,
     String text,
     VoiceLevelListener onLevel,
+    int generation,
   ) async {
     final player = await _ensurePlayer();
     final done = _playing = Completer<void>();
@@ -146,7 +192,14 @@ class CloudTtsOutput implements VoiceOutput, PreparedSpeech {
     });
     final levels = _syntheticLevels(onLevel);
     try {
-      await player.play(BytesSource(audio, mimeType: 'audio/mpeg'));
+      try {
+        await player.play(BytesSource(audio, mimeType: 'audio/mpeg'));
+      } on Object catch (error) {
+        // Cortar el reproductor mientras prepara el audio hace fallar a
+        // `play`; si fue por una frase nueva, no es un error.
+        if (generation != _generation) return;
+        throw TtsPlaybackException(error);
+      }
       await done.future.timeout(
         estimatedSpeech(text) * 2 + const Duration(seconds: 3),
         onTimeout: () {},
@@ -183,7 +236,35 @@ class CloudTtsOutput implements VoiceOutput, PreparedSpeech {
   Future<Uint8List> synthesize(String text) async {
     final cached = _cache.remove(text);
     if (cached != null) return _cache[text] = cached;
+    final key = _keyOf(text);
+    final store = _store;
+    if (store != null && _stored.contains(key)) {
+      try {
+        final saved = await store.read(key);
+        if (saved != null) return _remember(text, saved);
+      } on Object {
+        /* Archivo dañado o borrado: se vuelve a pedir. */
+      }
+      _stored.remove(key);
+    }
     if (_apiKey.isEmpty) throw const HttpException('Cloud TTS sin clave');
+    // Si ya se está pidiendo (la precarga y un aviso a la vez), se espera
+    // esa misma respuesta en vez de pedirla dos veces.
+    final pending = _downloading[text];
+    if (pending != null) return pending;
+    final download = _download(text, key);
+    _downloading[text] = download;
+    try {
+      return await download;
+    } finally {
+      _downloading.remove(text);
+    }
+  }
+
+  final _downloading = <String, Future<Uint8List>>{};
+
+  Future<Uint8List> _download(String text, String key) async {
+    final store = _store;
     final response = await _request(text, _apiKey);
     if (response.statusCode != 200) {
       // Sin la clave ni el texto; solo el código y el motivo de Google.
@@ -195,6 +276,18 @@ class CloudTtsOutput implements VoiceOutput, PreparedSpeech {
     }
     final root = jsonDecode(response.body) as Map<String, dynamic>;
     final audio = base64Decode(root['audioContent'] as String);
+    if (store != null) {
+      _stored.add(key);
+      unawaited(
+        store.write(key, audio).catchError((Object _) {
+          _stored.remove(key);
+        }),
+      );
+    }
+    return _remember(text, audio);
+  }
+
+  Uint8List _remember(String text, Uint8List audio) {
     _cache[text] = audio;
     if (_cache.length > _cacheSize) _cache.remove(_cache.keys.first);
     return audio;
@@ -257,6 +350,79 @@ class CloudTtsOutput implements VoiceOutput, PreparedSpeech {
     await stop();
     await _player?.dispose();
     _player = null;
+  }
+}
+
+/// El audio de Google Cloud llegó, pero el reproductor no pudo sonarlo. No
+/// significa que el servicio esté caído.
+class TtsPlaybackException implements Exception {
+  const TtsPlaybackException(this.cause);
+  final Object cause;
+
+  @override
+  String toString() => 'No se pudo reproducir el audio: $cause';
+}
+
+/// Dónde se guarda el audio de Ethan entre un arranque y otro.
+abstract interface class SpeechAudioStore {
+  Future<Set<String>> keys();
+  Future<Uint8List?> read(String key);
+  Future<void> write(String key, Uint8List audio);
+}
+
+/// Guarda cada frase como un MP3 en la carpeta privada de la app.
+class FileSpeechAudioStore implements SpeechAudioStore {
+  FileSpeechAudioStore({Future<Directory> Function()? directory})
+    : _directory = directory ?? getApplicationSupportDirectory;
+
+  /// Unos 10 KB por frase: ~10 MB como máximo.
+  static const maxFiles = 1000;
+
+  final Future<Directory> Function() _directory;
+  late final Future<Directory> _folder = () async {
+    final dir = Directory('${(await _directory()).path}/ethan_voice');
+    await dir.create(recursive: true);
+    return dir;
+  }();
+
+  File _file(Directory dir, String key) => File('${dir.path}/$key.mp3');
+
+  @override
+  Future<Set<String>> keys() async {
+    final dir = await _folder;
+    final files = [
+      for (final entity in dir.listSync())
+        if (entity is File && entity.path.endsWith('.mp3')) entity,
+    ];
+    if (files.length > maxFiles) {
+      // Se borran las más viejas.
+      files.sort(
+        (a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()),
+      );
+      for (final file in files.take(files.length - maxFiles)) {
+        file.deleteSync();
+      }
+      files.removeRange(0, files.length - maxFiles);
+    }
+    return {
+      for (final file in files)
+        file.uri.pathSegments.last.replaceFirst('.mp3', ''),
+    };
+  }
+
+  @override
+  Future<Uint8List?> read(String key) async {
+    final file = _file(await _folder, key);
+    return file.existsSync() ? file.readAsBytes() : null;
+  }
+
+  @override
+  Future<void> write(String key, Uint8List audio) async {
+    final file = _file(await _folder, key);
+    // Primero a un temporal: un cierre a medias no deja un MP3 roto.
+    final temp = File('${file.path}.tmp');
+    await temp.writeAsBytes(audio, flush: true);
+    await temp.rename(file.path);
   }
 }
 

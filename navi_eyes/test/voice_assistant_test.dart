@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navi_eyes/services/communication/announcement.dart';
+import 'package:navi_eyes/services/navigation/voice_guidance.dart';
 import 'package:navi_eyes/services/voice/listening_cue.dart';
 import 'package:navi_eyes/services/voice/recognizer_beep.dart';
 import 'package:navi_eyes/services/voice/speech_listener.dart';
@@ -113,6 +114,43 @@ void main() {
     });
   });
 
+  test('solo cuentan las palabras seguras del detector', () {
+    WakeWordTiming w(String word, double conf) =>
+        (word: word, start: 0, end: 0, conf: conf);
+    expect(sureDetectorText([w('ita', 0.97), w('para', 0.95)]), 'ethan para');
+    expect(sureDetectorText([w('y', 0.99), w('tan', 0.93)]), 'ethan');
+    expect(sureDetectorText([w('ita', 0.6), w('[unk]', 1)]), '');
+  });
+
+  group('voz del teléfono de hombre', () {
+    Map<String, String> v(String name, {bool network = false, String? f}) => {
+      'name': name,
+      'locale': name.startsWith('es-es') ? 'es-ES' : 'es-US',
+      'network_required': network ? '1' : '0',
+      'features': f ?? '',
+    };
+
+    test('elige una voz masculina instalada, sin red primero', () {
+      final picked = pickMalePhoneVoice([
+        v('es-us-x-sfb-local'),
+        v('es-us-x-esd-network', network: true),
+        v('es-us-x-esd-local'),
+      ]);
+      expect(picked?['name'], 'es-us-x-esd-local');
+    });
+
+    test('descarta las no descargadas y sin voz de hombre no cambia', () {
+      expect(
+        pickMalePhoneVoice([
+          v('es-us-x-esd-local', f: 'notInstalled'),
+          v('es-es-x-eed-local'),
+        ])?['name'],
+        'es-es-x-eed-local',
+      );
+      expect(pickMalePhoneVoice([v('es-us-x-sfb-local')]), isNull);
+    });
+  });
+
   group('voz de Google', () {
     test('parte en oraciones y junta las cortas', () {
       expect(
@@ -168,6 +206,39 @@ void main() {
       await voice.say('Otra');
       expect(cloud.said, ['Hola']);
       expect(voice.activity, VoiceActivity.idle);
+    });
+
+    test('un fallo del reproductor no deja la voz del teléfono', () async {
+      cloud.error = const TtsPlaybackException('MEDIA_ERROR');
+      await voice.say('Semáforo en rojo');
+      expect(system.said, ['Semáforo en rojo']);
+      cloud.error = null;
+      await voice.say('Persona delante');
+      expect(cloud.said, ['Persona delante']);
+    });
+
+    test('el error de una frase interrumpida no cambia la voz', () async {
+      final failing = Completer<void>();
+      cloud.pending = failing;
+      final first = voice.say('Hay una silla a la izquierda');
+      await _settle();
+      await _settle();
+      cloud.pending = null;
+      // Un aviso de peligro corta la respuesta que sonaba.
+      final second = voice.say(
+        'Semáforo en verde',
+        priority: AnnouncementPriority.critical,
+        kind: AnnouncementKind.hazard,
+      );
+      for (var i = 0; i < 5; i++) {
+        await _settle();
+      }
+      failing.completeError(StateError('cortada'));
+      await Future.wait([first, second]);
+      expect(cloud.said, ['Semáforo en verde']);
+      expect(system.said, isEmpty);
+      await voice.say('Otra');
+      expect(cloud.said.last, 'Otra');
     });
 
     test('con TalkBack habla solo TalkBack', () async {
@@ -360,6 +431,22 @@ void main() {
       expect(isCalledOverSpeech('soy itan para por favor', greeting), isTrue);
       expect(isCalledOverSpeech('itan', 'Gira a la izquierda.'), isTrue);
       expect(isCalledOverSpeech('gira a la', 'Gira a la izquierda.'), isFalse);
+      // Mientras habla, «y tan», «Iván» o «ítem» pueden ser su propia voz.
+      for (final echo in ['y tan', 'ivan', 'item', 'y tan para']) {
+        expect(
+          isCalledOverSpeech(
+            echo,
+            'Atención, persona a tu izquierda.',
+            strict: true,
+          ),
+          isFalse,
+          reason: echo,
+        );
+      }
+      expect(
+        isCalledOverSpeech('itan para', 'Gira a la izquierda.', strict: true),
+        isTrue,
+      );
       expect(textAfterWakeWord('hola soy Ethan, Ethan para'), 'para');
     });
 
@@ -426,6 +513,42 @@ void main() {
       expect(output.said, ['Gira a la izquierda en la calle 15.']);
       expect(voice.activity, isNot(VoiceActivity.speaking));
     });
+
+    test(
+      'con Google, un aviso del semáforo solo se corta con «Ethan, para»',
+      () async {
+        final output = _SlowOutput();
+        final listener = _Listener();
+        final voice = VoiceAssistant(
+          cloud: output,
+          system: output,
+          screenReader: _Output(),
+          listener: listener,
+          cue: _Cue(),
+          beepGuard: _Beep(),
+          screenReaderActive: () => false,
+        );
+        addTearDown(voice.dispose);
+        voice.register(_Screen('Explorar entorno'));
+        await _settle();
+
+        unawaited(
+          voice.say(
+            'Semáforo peatonal en rojo al frente.',
+            priority: AnnouncementPriority.critical,
+            kind: AnnouncementKind.trafficLight,
+          ),
+        );
+        await _settle();
+        // El eco se escribe como «y tan», o la persona dice solo el nombre.
+        listener.partial('semáforo peatonal y tan');
+        listener.partial('semáforo peatonal en rojo itan');
+        expect(output.stops, 0);
+        expect(voice.activity, VoiceActivity.speaking);
+        listener.partial('semáforo peatonal en rojo itan para');
+        expect(output.stops, greaterThan(0));
+      },
+    );
 
     test('«cállate» sin el nombre: solo si no es el eco de su voz', () {
       expect(isHushOverSpeech('callate', 'Hay una silla al frente.'), isTrue);
@@ -604,13 +727,18 @@ void main() {
 
       // Su propia voz («soy Itan») llega como el nombre: es eco.
       wake.hear('[unk] y tan [unk]');
+      wake.hear(
+        '[unk] y tan [unk]',
+        isFinal: true,
+        words: '[unk] 0.1 0.4, y 0.4 0.5, tan 0.5 0.8, [unk] 0.8 1.2',
+      );
+      await _settle();
       expect(voice.activity, VoiceActivity.speaking);
       expect(output.stops, 0);
-      wake.hear('[unk] y tan [unk]', isFinal: true);
 
+      // Un parcial no basta: puede ser su voz.
       wake.hear('y tan para');
-      expect(output.stops, greaterThan(0), reason: 'se calla al instante');
-      expect(voice.activity, isNot(VoiceActivity.speaking));
+      expect(output.stops, 0);
       wake.hear(
         'y tan para',
         isFinal: true,
@@ -618,14 +746,61 @@ void main() {
       );
       await _settle();
       await _settle();
+      expect(output.stops, greaterThan(0), reason: 'se calla');
+      expect(voice.activity, isNot(VoiceActivity.speaking));
       expect(output.said, ['Hola, soy Itan. Te cuento lo que hay.']);
       expect(listener.starts, 0, reason: '«para» ya está atendido');
+    });
+
+    test('el eco de su voz con poca confianza no lo interrumpe', () async {
+      unawaited(voice.say('Atención, persona a tu izquierda.'));
+      await _settle();
+      // Así llega su voz al reconocedor del nombre: «ita» o «para» dudosos.
+      for (final (text, words) in [
+        ('ita', 'ita 0.2 0.5 0.62'),
+        ('para', 'para 0.6 0.9 0.55'),
+        ('ita para', 'ita 1.0 1.3 0.7, para 1.3 1.6 0.8'),
+        ('y tan', 'y 1.8 1.9 0.95, tan 1.9 2.2 0.5'),
+        ('silencio', 'silencio 2.4 2.9 0.6'),
+      ]) {
+        wake.hear(text);
+        wake.hear(text, isFinal: true, words: words);
+        await _settle();
+        await _settle();
+      }
+      expect(output.stops, 0);
+      expect(voice.activity, VoiceActivity.speaking);
+      expect(cue.plays, 0, reason: 'no le pide que hable');
+    });
+
+    test('un aviso de peligro no se corta por el nombre solo', () async {
+      unawaited(
+        voice.say(
+          'Cuidado, carro acercándose al frente.',
+          priority: AnnouncementPriority.critical,
+          kind: AnnouncementKind.hazard,
+        ),
+      );
+      await _settle();
+      wake.hear('ita', isFinal: true, words: 'ita 0.2 0.5');
+      await _settle();
+      await _settle();
+      expect(output.stops, 0);
+      expect(voice.activity, VoiceActivity.speaking);
+      // «Ethan, para» sí lo calla.
+      wake.hear('ita para', isFinal: true, words: 'ita 1.0 1.3, para 1.4 1.7');
+      await _settle();
+      await _settle();
+      expect(output.stops, greaterThan(0));
     });
 
     test('«cállate» sin el nombre mientras habla', () async {
       unawaited(voice.say('Hay una silla al frente.'));
       await _settle();
       wake.hear('cállate');
+      await _settle();
+      expect(output.stops, 0, reason: 'un parcial no basta');
+      wake.hear('cállate', isFinal: true, words: 'callate 0.3 0.8');
       await _settle();
       await _settle();
       expect(output.stops, greaterThan(0));
@@ -947,6 +1122,7 @@ class _Wake implements WakeDetector {
     words: _timings(words),
   ));
 
+  /// «palabra inicio fin [confianza]» (sin confianza, 1).
   static List<WakeWordTiming> _timings(String words) => [
     for (final word in words.split(','))
       if (word.trim().isNotEmpty)
@@ -954,6 +1130,9 @@ class _Wake implements WakeDetector {
           word: word.trim().split(' ')[0],
           start: double.parse(word.trim().split(' ')[1]),
           end: double.parse(word.trim().split(' ')[2]),
+          conf: word.trim().split(' ').length > 3
+              ? double.parse(word.trim().split(' ')[3])
+              : 1.0,
         ),
   ];
 
@@ -979,10 +1158,16 @@ class _Wake implements WakeDetector {
 class _Output implements VoiceOutput {
   final said = <String>[];
   bool fail = false;
+  Object? error;
+
+  /// La próxima frase espera a esto (y falla si falla).
+  Completer<void>? pending;
 
   @override
   Future<void> say(String text, {required VoiceLevelListener onLevel}) async {
     if (fail) throw StateError('sin red');
+    if (error case final e?) throw e;
+    if (pending case final p?) return p.future;
     said.add(text);
     onLevel(0.5);
   }

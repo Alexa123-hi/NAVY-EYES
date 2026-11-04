@@ -107,6 +107,44 @@ void main() {
       await tts.synthesize('Gira a la derecha.');
       expect(transport.keysUsed, hasLength(1));
     });
+
+    test('dos pedidos a la vez de la misma frase hacen una sola llamada', () async {
+      final transport = _Transport(200);
+      final tts = CloudTtsOutput(apiKey: 'tts', transport: transport);
+      await Future.wait([
+        tts.synthesize('Semáforo peatonal en rojo al frente.'),
+        tts.synthesize('Semáforo peatonal en rojo al frente.'),
+      ]);
+      expect(transport.keysUsed, hasLength(1));
+    });
+
+    test('el audio guardado sirve en el siguiente arranque, sin red', () async {
+      final dir = await Directory.systemTemp.createTemp('ethan-voice-');
+      addTearDown(() => dir.delete(recursive: true));
+      FileSpeechAudioStore store() =>
+          FileSpeechAudioStore(directory: () async => dir);
+      const light = 'Semáforo peatonal en verde al frente.';
+
+      final first = CloudTtsOutput(
+        apiKey: 'tts',
+        transport: _Transport(200),
+        store: store(),
+      );
+      await first.prepare([light]);
+      // Se escribe por detrás.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      final offline = _Transport(503);
+      final second = CloudTtsOutput(
+        apiKey: 'tts',
+        transport: offline,
+        store: store(),
+      );
+      await second.prepare(const []);
+      expect(second.isReady(light), isTrue);
+      expect(await second.synthesize(light), [1, 2, 3]);
+      expect(offline.keysUsed, isEmpty);
+    });
   });
 }
 

@@ -25,6 +25,24 @@ DetectedObject _light(
 );
 
 void main() {
+  test('las frases del semáforo se precargan tal como se dicen', () {
+    final phrases = trafficLightPhrases();
+    for (final pedestrian in [false, true]) {
+      for (final state in [TrafficLightState.red, TrafficLightState.green]) {
+        for (final box in [_front, _left]) {
+          final a = TrafficLightAnnouncer()
+            ..observe([_light(state, box: box, pedestrian: pedestrian)], at(0))
+            ..observe(
+              [_light(state, box: box, pedestrian: pedestrian)],
+              at(450),
+            );
+          final message = a.take(at(450))!.message;
+          expect(phrases, contains(message), reason: message);
+        }
+      }
+    }
+  });
+
   group('TrafficLightAnnouncer', () {
     test('no anuncia con una sola observación', () {
       final a = TrafficLightAnnouncer()

@@ -275,6 +275,10 @@ class WakeWordListener(private val context: Context) : EventChannel.StreamHandle
                             "word" to word.optString("word"),
                             "start" to word.optDouble("start"),
                             "end" to word.optDouble("end"),
+                            // Qué tan seguro está Vosk de la palabra (0–1): el
+                            // eco de la voz de Ethan llega como «ita» con poca
+                            // confianza; un llamado de verdad, con mucha.
+                            "conf" to word.optDouble("conf", 1.0),
                         ),
                     )
                 }

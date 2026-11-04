@@ -272,6 +272,37 @@ String _where(HorizontalPosition position) => switch (position) {
   HorizontalPosition.right => ' a tu derecha',
 };
 
+/// Todas las frases que puede decir el semáforo, para traer su audio con la
+/// voz de Ethan antes de necesitarlas (si no, la primera vez sonarían con la
+/// voz del teléfono). Primero las de al frente, que son las más comunes.
+List<String> trafficLightPhrases() {
+  const positions = [
+    HorizontalPosition.center,
+    HorizontalPosition.left,
+    HorizontalPosition.right,
+  ];
+  const states = [
+    TrafficLightState.red,
+    TrafficLightState.green,
+    TrafficLightState.yellow,
+  ];
+  return [
+    for (final position in positions) ...[
+      for (final pedestrian in const [true, false])
+        for (final changed in const [false, true])
+          for (final state in states)
+            trafficLightMessage(
+              state,
+              position,
+              changed: changed,
+              pedestrian: pedestrian,
+            ),
+      for (final pedestrian in const [true, false])
+        conflictingLightsMessage(position, pedestrian: pedestrian),
+    ],
+  ];
+}
+
 /// Frase cuando hay luces rojas y verdes a la vez.
 String conflictingLightsMessage(
   HorizontalPosition position, {

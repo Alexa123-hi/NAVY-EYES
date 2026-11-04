@@ -71,7 +71,10 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   }) : _wakeDetector =
            wakeDetector ?? (listener == null ? PlatformWakeDetector() : null),
        _cloud =
-           cloud ?? (VoiceConfig.cloudConfigured ? CloudTtsOutput() : null),
+           cloud ??
+           (VoiceConfig.cloudConfigured
+               ? CloudTtsOutput(store: FileSpeechAudioStore())
+               : null),
        _system = system ?? SystemTtsOutput(),
        _screenReader = screenReader ?? ScreenReaderOutput(),
        _listener = listener ?? SpeechToTextListener(),
@@ -103,8 +106,9 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   /// Nombre del asistente (y palabra para llamarlo).
   static const name = 'Ethan';
 
-  /// Si Cloud TTS falla se usa la voz del teléfono durante este tiempo.
-  static const cloudRetryAfter = Duration(minutes: 2);
+  /// Si Cloud TTS falla se usa la voz del teléfono durante este tiempo (corto:
+  /// la voz de Ethan vuelve en cuanto regresa la red).
+  static const cloudRetryAfter = Duration(seconds: 30);
 
   /// Una pregunta sin responder caduca.
   static const replyTimeout = Duration(seconds: 45);
@@ -401,6 +405,11 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         _now().difference(spokeUntil) < const Duration(seconds: 2);
     _bargeSpoken = _bargeIn || recentlySpoke ? '$_bargeSpoken $text' : text;
     _setActivity(VoiceActivity.speaking);
+    // Un aviso cuyo audio no se trajo antes (p. ej. «2 personas y una silla»)
+    // espera un momento a la voz de Ethan: una frase corta llega en menos de
+    // un segundo. Solo si no llega a tiempo suena la del teléfono.
+    await _awaitUrgentAudio(text);
+    if (id != _speech || _disposed) return;
     final output = _output(text);
     _speaking = output;
     void onLevel(double value) {
@@ -422,20 +431,22 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
       _engine = _engineName(output);
       _logEngine(output);
     } on Object catch (error) {
-      if (identical(output, _cloud)) {
-        _cloudFailedAt = _now();
+      // Si otra frase ya la reemplazó (un aviso de obstáculo o el semáforo),
+      // el error es de la frase cortada: no se cambia de voz por eso.
+      if (identical(output, _cloud) && id == _speech && !_disposed) {
+        // Solo un fallo de Google (red, clave, cuota) pone la voz del teléfono
+        // un rato; si falló el reproductor, la siguiente frase vuelve a Ethan.
+        if (error is! TtsPlaybackException) _cloudFailedAt = _now();
         _engine = 'Voz del teléfono (Google Cloud falló: $error)';
         debugPrint('NAVI-EYES.Voice: Cloud TTS falló: $error');
         debugPrint(
           'NAVI-EYES.Voice: motor=FlutterTTS (respaldo: falló GoogleCloudTTS)',
         );
-        if (id == _speech && !_disposed) {
-          _speaking = _system;
-          try {
-            await _system.say(text, onLevel: onLevel);
-          } on Object {
-            /* Sin voz: el texto sigue en pantalla. */
-          }
+        _speaking = _system;
+        try {
+          await _system.say(text, onLevel: onLevel);
+        } on Object {
+          /* Sin voz: el texto sigue en pantalla. */
         }
       }
     }
@@ -522,6 +533,23 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
         : 'Voz del teléfono (sin clave de Google Cloud)';
   }
 
+  /// Cuánto espera un aviso a que llegue el audio de Ethan.
+  static const urgentAudioWait = Duration(milliseconds: 1200);
+
+  Future<void> _awaitUrgentAudio(String text) async {
+    final cloud = _cloud;
+    final failed = _cloudFailedAt;
+    if (cloud is! PreparedSpeech ||
+        _screenReaderActive() ||
+        !speech.speakingUrgent ||
+        (failed != null && _now().difference(failed) <= cloudRetryAfter)) {
+      return;
+    }
+    final prepared = cloud as PreparedSpeech;
+    if (prepared.isReady(text)) return;
+    await prepared.prepare([text]).timeout(urgentAudioWait, onTimeout: () {});
+  }
+
   VoiceOutput _output(String text) {
     if (_screenReaderActive()) return _screenReader;
     final cloud = _cloud;
@@ -529,7 +557,9 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     if (cloud != null &&
         (failed == null || _now().difference(failed) > cloudRetryAfter)) {
       // Un aviso de peligro no espera a la red: si su audio no está listo,
-      // suena con la voz del teléfono y se prepara para la próxima vez.
+      // suena con la voz del teléfono (de hombre, ver [pickMalePhoneVoice]) y
+      // se prepara para la próxima vez. El semáforo y los avisos comunes ya
+      // se traen al arrancar ([prepareSpeech]) y quedan guardados.
       if (cloud is PreparedSpeech &&
           speech.speakingUrgent &&
           !(cloud as PreparedSpeech).isReady(text)) {
@@ -546,8 +576,37 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
   void prepareSpeech(Iterable<String> texts) {
     final cloud = _cloud;
     if (cloud is! PreparedSpeech) return;
-    unawaited((cloud as PreparedSpeech).prepare(texts.map(speakable).toList()));
+    unawaited(
+      _prepareWithRetry(
+        cloud as PreparedSpeech,
+        texts.map(speakable).toList(),
+        0,
+      ),
+    );
   }
+
+  /// Sin red (o con un error suelto de Google) la precarga se detiene; lo que
+  /// faltó se vuelve a intentar un poco después, unas pocas veces.
+  Future<void> _prepareWithRetry(
+    PreparedSpeech cloud,
+    List<String> texts,
+    int attempt,
+  ) async {
+    await cloud.prepare(texts);
+    if (_disposed || attempt >= 3) return;
+    final missing = [
+      for (final text in texts)
+        if (!cloud.isReady(text)) text,
+    ];
+    if (missing.isEmpty) return;
+    _prepareRetry?.cancel();
+    _prepareRetry = Timer(
+      Duration(seconds: 20 * (attempt + 1)),
+      () => unawaited(_prepareWithRetry(cloud, missing, attempt + 1)),
+    );
+  }
+
+  Timer? _prepareRetry;
 
   /// Voz para las indicaciones de [VoiceGuidance]: pasa por el asistente para
   /// que no se cruce con sus respuestas y se vea en el indicador.
@@ -929,17 +988,30 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     final speaking = _activity == VoiceActivity.speaking;
-    if (speaking && isHushOverSpeech(text, _bargeSpoken)) {
-      // «Cállate» sin el nombre mientras habla.
-      _wakeHandled = !hearing.isFinal;
-      unawaited(handleHeard('$name cállate', passive: true));
+    if (speaking) {
+      // Mientras Ethan habla el micrófono oye su propia voz, y el
+      // reconocedor del nombre (que solo sabe unas pocas palabras) la
+      // convierte en «ita», «y tan» o «para». Solo cuenta una frase
+      // terminada con esas palabras dichas con mucha seguridad, que no sean
+      // el eco de lo que él está diciendo.
+      if (!hearing.isFinal) return;
+      final sure = sureDetectorText(hearing.words);
+      if (kDebugMode) {
+        debugPrint('NAVI-EYES.Wake: sobre su voz="$text" seguro="$sure"');
+      }
+      if (isHushOverSpeech(sure, _bargeSpoken)) {
+        // «Cállate» sin el nombre mientras habla.
+        unawaited(handleHeard('$name cállate', passive: true));
+        return;
+      }
+      if (!isCalledOverSpeech(sure, _bargeSpoken, strict: true)) return;
+      // Un aviso de peligro o del semáforo es corto y no se corta por el
+      // nombre solo: únicamente con «Ethan, para» o «Ethan, cállate».
+      if (speech.speakingUrgent && !_asksToHush(sure)) return;
+    } else if (_activity != VoiceActivity.idle ||
+        wakePositions(_tokens(text)).isEmpty) {
       return;
     }
-    final called = speaking
-        ? isCalledOverSpeech(text, _bargeSpoken)
-        : _activity == VoiceActivity.idle &&
-              wakePositions(_tokens(text)).isNotEmpty;
-    if (!called) return;
     if (kDebugMode) debugPrint('NAVI-EYES.Wake: detector="$text" LLAMADO');
     // Se calla al instante y avisa que escucha; lo que esperaba turno ya no
     // corresponde.
@@ -1129,7 +1201,11 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
           unawaited(handleHeard('$name cállate', passive: true));
           return;
         }
-        if (!isCalledOverSpeech(words, _bargeSpoken)) return;
+        // Solo el nombre bien escrito («Itan»): «y tan», «Iván» o «ítem» salen
+        // también del eco de su voz.
+        if (!isCalledOverSpeech(words, _bargeSpoken, strict: true)) return;
+        // Un aviso de peligro o del semáforo solo se corta con «Ethan, para».
+        if (this.speech.speakingUrgent && !_asksToHush(words)) return;
         // ¡Lo llamaron! Se calla al instante y escucha el resto de la frase;
         // lo que esperaba turno se descarta.
         _interrupted = true;
@@ -1505,6 +1581,7 @@ class VoiceAssistant extends ChangeNotifier with WidgetsBindingObserver {
     _session++;
     _resumeTimer?.cancel();
     _bargeTimer?.cancel();
+    _prepareRetry?.cancel();
     _conversationTimer?.cancel();
     _answerTimer?.cancel();
     _endpointTimer?.cancel();
@@ -1529,9 +1606,16 @@ List<String> _tokens(String text) =>
 /// verdad o es el eco de lo que dice («Hola, soy Ethan»)? Cuenta como llamado
 /// si [heard] tiene el nombre y: Ethan no lo dice en [spoken], o se oyó más
 /// veces de las que lo dice, o tras el nombre viene algo que Ethan no dijo.
-bool isCalledOverSpeech(String heard, String spoken) {
+bool isCalledOverSpeech(String heard, String spoken, {bool strict = false}) {
   final heardTokens = _tokens(heard);
-  final heardWakes = wakePositions(heardTokens);
+  // [strict]: mientras habla, solo el nombre claro; las formas dudosas
+  // («y tan», «Iván», «ítem») salen también del eco de su voz.
+  final heardWakes = strict
+      ? [
+          for (var i = 0; i < heardTokens.length; i++)
+            if (isWakeToken(heardTokens[i])) i,
+        ]
+      : wakePositions(heardTokens);
   if (heardWakes.isEmpty) return false;
   final spokenTokens = _tokens(spoken);
   final spokenWakes = wakePositions(spokenTokens).length;
@@ -1553,6 +1637,39 @@ const _hushWords = {
 bool isHushOverSpeech(String heard, String spoken) {
   final said = _tokens(spoken).toSet();
   return _tokens(heard).any((t) => _hushWords.contains(t) && !said.contains(t));
+}
+
+/// Confianza mínima de Vosk para creer una palabra del detector mientras
+/// Ethan habla. Su eco llega como «ita» o «para» con poca confianza.
+const wakeConfidence = 0.9;
+
+/// Las palabras del detector dichas con seguridad ([wakeConfidence]), con
+/// el nombre como «ethan» («ita», o «y tan» si las dos son seguras).
+String sureDetectorText(List<WakeWordTiming> words) {
+  final sure = [
+    for (final w in words)
+      if (w.word != '[unk]' && w.conf >= wakeConfidence)
+        normalizeSpeech(w.word).trim(),
+  ];
+  final out = <String>[];
+  for (var i = 0; i < sure.length; i++) {
+    final token = sure[i];
+    if (i + 1 < sure.length &&
+        const {'y', 'e', 'i'}.contains(token) &&
+        sure[i + 1] == 'tan') {
+      out.add('ethan');
+      i++;
+    } else {
+      out.add(token == 'ita' ? 'ethan' : token);
+    }
+  }
+  return out.join(' ');
+}
+
+/// Tras el nombre pidió que se calle («Ethan, para», «Ethan, cállate»).
+bool _asksToHush(String heard) {
+  final rest = textAfterLastWake(heard).trim();
+  return rest.isNotEmpty && parseVoiceCommand(rest).intent == VoiceIntent.hush;
 }
 
 /// El texto del reconocedor del nombre del detector, como el de Google: sin

@@ -6,6 +6,13 @@ import 'hazard_alerts.dart';
 import 'hazard_scorer.dart';
 import 'scene_narrator.dart';
 
+/// Lo que la cámara puede decir de golpe (semáforo y avisos), para traer su
+/// audio con la voz de Ethan de antemano. El semáforo va primero.
+List<String> announcementPhrases() => [
+  ...trafficLightPhrases(),
+  ...commonAlertPhrases(),
+];
+
 /// Qué dice la cámara por su cuenta en un frame.
 enum AutomaticSpeechKind { alert, trafficLight, narration }
 

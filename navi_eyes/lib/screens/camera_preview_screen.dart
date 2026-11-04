@@ -350,7 +350,7 @@ class CameraPreviewScreenState extends State<CameraPreviewScreen>
     host.addListener(_onPerceptionChanged);
     // Los avisos más comunes se traen ya con la voz de Ethan: al llegar el
     // peligro suenan sin esperar a la red.
-    voiceAssistant?.prepareSpeech(commonAlertPhrases());
+    voiceAssistant?.prepareSpeech(announcementPhrases());
     // Si otra pantalla ya la usaba, se dibuja su última escena mientras llega
     // la siguiente (solo si es reciente).
     final scene = _lease.engine.scene;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navi_eyes/app/app_voice_commands.dart';
 import 'package:navi_eyes/services/camera/torch.dart';
@@ -63,14 +65,33 @@ void main() {
   });
 
   group('avisos rápidos', () {
-    test('un peligro sin audio listo suena con la voz del teléfono y se '
-        'prepara para la próxima', () async {
-      final cloud = _PreparedOutput();
+    test(
+      'un peligro sin audio listo espera un momento la voz de Ethan',
+      () async {
+        final cloud = _PreparedOutput();
+        final system = _Output();
+        final voice = _voice(cloud: cloud, system: system);
+        addTearDown(voice.dispose);
+        const alert = 'Cuidado, persona al frente, cerca.';
+
+        await voice.say(
+          alert,
+          priority: AnnouncementPriority.critical,
+          kind: AnnouncementKind.hazard,
+        );
+        expect(cloud.said, [alert], reason: 'llegó a tiempo: voz de Ethan');
+        expect(system.said, isEmpty);
+      },
+    );
+
+    test('si la red tarda, el peligro no espera: voz del teléfono', () async {
+      final cloud = _PreparedOutput()..slow = Completer<void>();
       final system = _Output();
       final voice = _voice(cloud: cloud, system: system);
       addTearDown(voice.dispose);
       const alert = 'Cuidado, persona al frente, cerca.';
 
+      final watch = Stopwatch()..start();
       await voice.say(
         alert,
         priority: AnnouncementPriority.critical,
@@ -78,8 +99,16 @@ void main() {
       );
       expect(system.said, [alert]);
       expect(cloud.said, isEmpty);
-      expect(cloud.prepared, [alert]);
+      expect(
+        watch.elapsed,
+        lessThan(
+          VoiceAssistant.urgentAudioWait + const Duration(milliseconds: 500),
+        ),
+      );
 
+      // Cuando llega, la próxima vez ya suena con Ethan.
+      cloud.slow!.complete();
+      await Future<void>.delayed(Duration.zero);
       await voice.say(
         alert,
         priority: AnnouncementPriority.critical,
@@ -141,11 +170,18 @@ class _Output implements VoiceOutput {
 class _PreparedOutput extends _Output implements PreparedSpeech {
   final prepared = <String>[];
 
+  /// Red lenta: el audio llega cuando se completa.
+  Completer<void>? slow;
+
   @override
   bool isReady(String text) => prepared.contains(text);
 
   @override
-  Future<void> prepare(Iterable<String> texts) async => prepared.addAll(texts);
+  Future<void> prepare(Iterable<String> texts) async {
+    final list = texts.toList();
+    if (slow case final wait?) await wait.future;
+    prepared.addAll(list);
+  }
 }
 
 class _Listener implements SpeechListener {
