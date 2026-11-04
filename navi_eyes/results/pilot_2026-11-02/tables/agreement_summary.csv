@@ -1,0 +1,7 @@
+target,pairs,exact_fraction,within_025_fraction,mean_abs_diff
+object_relevance,0,,,
+object_urgency,0,,,
+environment_relevance,0,,,
+environment_urgency,0,,,
+navigation_relevance,0,,,
+navigation_urgency,0,,,

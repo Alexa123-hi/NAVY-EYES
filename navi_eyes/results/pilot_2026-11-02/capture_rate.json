@@ -1,0 +1,22 @@
+{
+  "prueba_frecuencia_04": {
+    "records": 16,
+    "duration_s": 16.950435,
+    "records_per_second": 0.9439285776441726,
+    "interval_ms": {
+      "median": 1000.18,
+      "p95": 1054.492,
+      "max": 1054.492
+    }
+  },
+  "prueba_frecuencia_02": {
+    "records": 55,
+    "duration_s": 90.0105,
+    "records_per_second": 0.6110398231317458,
+    "interval_ms": {
+      "median": 1977.968,
+      "p95": 2006.16,
+      "max": 2032.028
+    }
+  }
+}

@@ -1,0 +1,58 @@
+[
+  {
+    "scenario_id": "escaleras_01",
+    "reason": "build distinto al congelado: app_build_id '7d51f2445eca436e89432edd78df8cc5cee093e6', model_versions"
+  },
+  {
+    "scenario_id": "parqueadero_01",
+    "reason": "build distinto al congelado: app_build_id '7d51f2445eca436e89432edd78df8cc5cee093e6', model_versions"
+  },
+  {
+    "scenario_id": "prueba_frecuencia_04",
+    "reason": "prueba de frecuencia (solo capture_rate)"
+  },
+  {
+    "scenario_id": "parqueadero_02",
+    "reason": "build distinto al congelado: app_build_id '7d51f2445eca436e89432edd78df8cc5cee093e6', model_versions"
+  },
+  {
+    "scenario_id": "corredor_02",
+    "reason": "build distinto al congelado: app_build_id '7d51f2445eca436e89432edd78df8cc5cee093e6', model_versions"
+  },
+  {
+    "scenario_id": "escaleras_02",
+    "reason": "build distinto al congelado: app_build_id '7d51f2445eca436e89432edd78df8cc5cee093e6', model_versions"
+  },
+  {
+    "scenario_id": "pilot_corridor_01",
+    "reason": "excluida del piloto (solo para practicar la anotación)"
+  },
+  {
+    "scenario_id": "prueba_frecuencia_04",
+    "reason": "prueba de frecuencia (solo capture_rate)"
+  },
+  {
+    "scenario_id": "corredor_01",
+    "reason": "build distinto al congelado: app_build_id '7d51f2445eca436e89432edd78df8cc5cee093e6', model_versions"
+  },
+  {
+    "scenario_id": "abierto_01",
+    "reason": "build distinto al congelado: app_build_id '7d51f2445eca436e89432edd78df8cc5cee093e6', model_versions"
+  },
+  {
+    "scenario_id": "abierto_02",
+    "reason": "build distinto al congelado: app_build_id '7d51f2445eca436e89432edd78df8cc5cee093e6', model_versions"
+  },
+  {
+    "scenario_id": "puerta_01",
+    "reason": "build distinto al congelado: app_build_id '7d51f2445eca436e89432edd78df8cc5cee093e6', model_versions"
+  },
+  {
+    "scenario_id": "puerta_02",
+    "reason": "build distinto al congelado: app_build_id '7d51f2445eca436e89432edd78df8cc5cee093e6', model_versions"
+  },
+  {
+    "scenario_id": "prueba_frecuencia_02",
+    "reason": "prueba de frecuencia (solo capture_rate)"
+  }
+]
